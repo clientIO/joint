@@ -2262,6 +2262,101 @@ QUnit.module('joint.dia.Paper', function(hooks) {
             testPaper.remove();
         });
 
+        QUnit.test('unfreeze() with a key lifts a freeze() with that key made while idle', async function(assert) {
+
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                autoFreeze: true,
+                viewManagement: true
+            });
+
+            await onIdle(testPaper);
+
+            testPaper.freeze({ key: 'test' });
+            assert.ok(testPaper.isFrozen(), 'is frozen after freeze() with a key');
+
+            graph.addCell(new joint.shapes.standard.Rectangle());
+
+            testPaper.unfreeze({ key: 'test' });
+            assert.notOk(testPaper.isFrozen(), 'is not frozen after unfreeze() with the key');
+            if (testPaper.isFrozen()) {
+                // A frozen paper never triggers `render:idle`, and the test would time out.
+                testPaper.remove();
+                return;
+            }
+
+            await onIdle(testPaper);
+
+            assert.equal(cellNodesCount(testPaper), 1, 'cell added while frozen is rendered');
+
+            testPaper.remove();
+        });
+
+        QUnit.test('unfreeze() with a key lifts a freeze() with that key made in a render:idle listener', async function(assert) {
+
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                autoFreeze: true,
+                viewManagement: true
+            });
+
+            await new Promise((resolve) => {
+                testPaper.once('render:idle', () => {
+                    testPaper.freeze({ key: 'test' });
+                    testPaper.unfreeze({ key: 'test' });
+                    resolve();
+                });
+            });
+
+            assert.notOk(testPaper.isFrozen(), 'is not frozen after unfreeze() with the key');
+
+            testPaper.remove();
+        });
+
+        QUnit.test('a paper frozen before a freeze() with a key stays frozen after unfreeze() with that key', async function(assert) {
+
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                autoFreeze: true,
+                viewManagement: true
+            });
+
+            await onIdle(testPaper);
+
+            testPaper.freeze();
+            testPaper.freeze({ key: 'test' });
+            testPaper.unfreeze({ key: 'test' });
+            assert.ok(testPaper.isFrozen(), 'is still frozen after unfreeze() with the key');
+
+            testPaper.remove();
+        });
+
+        // TODO major release: remove this test with legacy mode.
+        QUnit.test('a legacy mode paper frozen before a freeze() with a key stays frozen after unfreeze() with that key', async function(assert) {
+
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                autoFreeze: true
+            });
+
+            await onIdle(testPaper);
+
+            testPaper.freeze();
+            testPaper.freeze({ key: 'test' });
+            testPaper.unfreeze({ key: 'test' });
+            assert.ok(testPaper.isFrozen(), 'is still frozen after unfreeze() with the key');
+
+            testPaper.remove();
+        });
+
     });
 
     QUnit.module('async = TRUE, frozen = TRUE', function(hooks) {

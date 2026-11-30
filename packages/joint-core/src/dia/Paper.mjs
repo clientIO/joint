@@ -2219,7 +2219,7 @@ export const Paper = View.extend({
         opt || (opt = {});
         var updates = this._updates;
         var key = opt.key;
-        var isFrozen = this.options.frozen;
+        const isFrozen = this.isFrozen();
         var freezeKey = updates.freezeKey;
         if (key && key !== freezeKey)  {
             // key passed, but the paper is already freezed with another key
