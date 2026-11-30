@@ -21,8 +21,12 @@ export class MainThreadProvider extends Provider {
     protected readonly connectorRefs: Record<string, ConnRef> = {};
     /** Set by {@link destroy}; once the avoid router is freed, further changes are ignored. */
     protected destroyed = false;
-    /** Whether avoid is inside `processTransaction()`, where the router must not be freed. */
-    protected processing = false;
+    /**
+     * How many avoid `processTransaction()` calls are running. A listener
+     * can change the graph during a pass and so run a nested one; the router
+     * must not be freed while any of them is running.
+     */
+    protected processingDepth = 0;
 
     /**
      * Initializes the avoid router instance on the main thread.
@@ -64,14 +68,21 @@ export class MainThreadProvider extends Provider {
      * completion. Every processing path must go through here - `processed`
      * drives the `RouterService`'s `idle` event, and the Worker provider
      * fires it after every batch, so the incremental main-thread paths
-     * (not just {@link sync}) have to fire it too for parity.
+     * (not just {@link sync}) have to fire it too for parity. A nested pass,
+     * run by a listener during an outer one, is part of the outer pass and
+     * is announced with it.
      */
     protected processTransaction(): void {
-        this.processing = true;
+        this.processingDepth++;
         try {
             this.avoidRouter.processTransaction();
         } finally {
-            this.processing = false;
+            this.processingDepth--;
+        }
+        if (this.processingDepth > 0) {
+            // A nested pass, run by a listener during an outer one. The outer
+            // pass frees the router and announces `processed` once it returns.
+            return;
         }
         if (this.destroyed) {
             // `destroy()` was called from a callback during the pass.
@@ -303,7 +314,7 @@ export class MainThreadProvider extends Provider {
         this.destroyed = true;
         // Called from a callback during a pass, the router is still running
         // its transaction - {@link processTransaction} frees it afterwards.
-        if (this.processing) return;
+        if (this.processingDepth > 0) return;
         this.avoidRouter.delete();
     }
 }
