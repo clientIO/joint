@@ -196,4 +196,34 @@ QUnit.module('joint.mvc.$', function(hooks) {
         });
     });
 
+    QUnit.module('$.fn.width() and $.fn.height()', function() {
+
+        const UNEVEN_BOX = 'width: 200px; height: 50px; padding: 4px 8px 12px 16px; border: solid; border-width: 1px 2px 3px 4px;';
+
+        function withElement(cssText, callback) {
+            const el = document.createElement('div');
+            el.style.cssText = cssText;
+            document.body.appendChild(el);
+            try {
+                callback(joint.mvc.$(el));
+            } finally {
+                el.remove();
+            }
+        }
+
+        QUnit.test('return the content size of a content-box element', function(assert) {
+            withElement(UNEVEN_BOX + ' box-sizing: content-box;', ($el) => {
+                assert.equal($el.width(), 200);
+                assert.equal($el.height(), 50);
+            });
+        });
+
+        QUnit.test('return the content size of a border-box element', function(assert) {
+            withElement(UNEVEN_BOX + ' box-sizing: border-box;', ($el) => {
+                assert.equal($el.width(), 170);
+                assert.equal($el.height(), 30);
+            });
+        });
+    });
+
 });
