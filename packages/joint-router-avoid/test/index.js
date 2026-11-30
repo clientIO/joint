@@ -748,6 +748,52 @@ QUnit.module('destroy()', () => {
         assert.equal(spy.calls, 1, 'the router is freed once the pass has returned');
     });
 
+    QUnit.test('called from a link:routed handler after a nested pass, frees the avoid router once the outer pass returns', async assert => {
+        const { routerService, source, target } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+        const { avoidRouter } = routerService.provider;
+
+        // Record how many avoid passes are running at each free. The router
+        // is freed for real only once and outside of a pass, so a failure
+        // here cannot corrupt the WASM module for the tests that follow.
+        let passDepth = 0;
+        const freedAtDepth = [];
+        const runPass = avoidRouter.processTransaction;
+        const freeRouter = avoidRouter.delete;
+        avoidRouter.processTransaction = function() {
+            passDepth++;
+            try {
+                return runPass.apply(this, arguments);
+            } finally {
+                passDepth--;
+            }
+        };
+        avoidRouter.delete = function() {
+            freedAtDepth.push(passDepth);
+            if (freedAtDepth.length === 1 && passDepth === 0) {
+                return freeRouter.apply(this, arguments);
+            }
+        };
+
+        let reacted = false;
+        routerService.on('link:routed', () => {
+            if (reacted) return;
+            reacted = true;
+            // Moving an element runs a nested pass inside the one that is
+            // delivering this route.
+            target.position(300, 200);
+            routerService.destroy();
+        });
+
+        try {
+            source.position(0, 200);
+        } finally {
+            delete avoidRouter.processTransaction;
+            delete avoidRouter.delete;
+        }
+
+        assert.deepEqual(freedAtDepth, [0], 'the router is freed once, after the outer pass has returned');
+    });
+
     QUnit.test('does nothing if there are no links with an open routing cycle', async assert => {
         const { routerService } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
 
