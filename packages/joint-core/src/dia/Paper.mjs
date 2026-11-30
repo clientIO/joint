@@ -54,6 +54,7 @@ import * as anchors from '../anchors/index.mjs';
 
 import $ from '../mvc/Dom/index.mjs';
 import { GridLayerView } from './GridLayerView.mjs';
+import { getEventTargetInRootOf } from './event-target.mjs';
 
 const paperLayers = {
     GRID: 'grid',
@@ -2105,7 +2106,11 @@ export const Paper = View.extend({
         const mountedList = updates.mountedList;
         for (var i = 0, n = Math.min(mountedList.length, batchSize); i < n; i++) {
             const { key: cid } = mountedList.peekHead();
-            const view = viewsRegistry[cid];
+            // The mounted list holds the cells that passed the visibility check,
+            // including those still waiting for their first render. Such a cell
+            // has no view yet, only a placeholder: `checkUnmountedViews()` moved it
+            // here and scheduled the render (e.g. a later frame of an async paper).
+            const view = viewsRegistry[cid] || this._viewPlaceholders[cid];
             if (!view) {
                 // A view (not a cell view) has been removed from the paper.
                 // Remove it from the mounted list and continue.
@@ -3637,6 +3642,8 @@ export const Paper = View.extend({
 
         this.undelegateDocumentEvents();
 
+        const clickTarget = getEventTargetInRootOf(this.el, evt);
+
         var normalizedEvt = normalizeEvent(evt);
 
         var localPoint = this.snapToGrid(normalizedEvt.clientX, normalizedEvt.clientY);
@@ -3653,7 +3660,11 @@ export const Paper = View.extend({
         }
 
         if (!normalizedEvt.isPropagationStopped()) {
-            this.pointerclick(new $.Event(evt.originalEvent, { type: 'click', data: evt.data }));
+            this.pointerclick(new $.Event(evt.originalEvent, {
+                type: 'click',
+                data: evt.data,
+                target: clickTarget
+            }));
         }
 
         this.delegateEvents();
