@@ -2225,8 +2225,8 @@ export const Paper = View.extend({
             // key passed, but the paper is already freezed with another key
             if (isFrozen && freezeKey) return;
             updates.freezeKey = key;
-            // `isFrozen()` is `false` for an idle paper, although `autoFreeze`
-            // has set `options.frozen` on it.
+            // An `autoFreeze` paper freezes itself when it goes idle, which sets
+            // `options.frozen`. `isFrozen()` is still `false` for it.
             updates.keyFrozen = this.isFrozen();
         }
         this.options.frozen = true;

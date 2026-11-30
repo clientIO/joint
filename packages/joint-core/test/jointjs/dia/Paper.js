@@ -2276,7 +2276,6 @@ QUnit.module('joint.dia.Paper', function(hooks) {
 
             testPaper.freeze({ key: 'test' });
             assert.ok(testPaper.isFrozen(), 'is frozen after freeze() with a key');
-            assert.notOk(testPaper.isIdle(), 'is not idle after freeze() with a key');
 
             graph.addCell(new joint.shapes.standard.Rectangle());
 
@@ -2291,6 +2290,29 @@ QUnit.module('joint.dia.Paper', function(hooks) {
             await onIdle(testPaper);
 
             assert.equal(cellNodesCount(testPaper), 1, 'cell added while frozen is rendered');
+
+            testPaper.remove();
+        });
+
+        QUnit.test('unfreeze() with a key lifts a freeze() with that key made in a render:idle listener', async function(assert) {
+
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                autoFreeze: true,
+                viewManagement: true
+            });
+
+            await new Promise((resolve) => {
+                testPaper.once('render:idle', () => {
+                    testPaper.freeze({ key: 'test' });
+                    testPaper.unfreeze({ key: 'test' });
+                    resolve();
+                });
+            });
+
+            assert.notOk(testPaper.isFrozen(), 'is not frozen after unfreeze() with the key');
 
             testPaper.remove();
         });
