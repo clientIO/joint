@@ -93,6 +93,12 @@ function getPathBBox(sourcePoint, targetPoint, route) {
     return new g.Polyline([].concat(sourcePoint, route || [], targetPoint)).bbox();
 }
 
+// The jumpover state of each paper:
+// - `updateList`: the views of the links with the jumpover connector
+// - `pending`: the jumps are drawn once the paper has updated the links
+// - `updateView`: the view that draws them
+const paperStates = new WeakMap();
+
 // A view the paper updates after the links (`LinkView.UPDATE_PRIORITY` is 1),
 // so the jumps are drawn once the routes of all the links are known.
 // It does not need to be a view, see https://github.com/clientIO/joint/issues/3636.
@@ -102,20 +108,21 @@ const JumpOverUpdateView = View.extend({
     UPDATE_FLAG: 1,
     confirmUpdate() {
         const { paper } = this.options;
-        paper._jumpOverPending = false;
+        paperStates.get(paper).pending = false;
         updateJumpOver(paper);
         return 0;
     }
 });
 
 function setupUpdating(jumpOverLinkView) {
-    var paper = jumpOverLinkView.paper;
-    var updateList = paper._jumpOverUpdateList;
+    const { paper } = jumpOverLinkView;
+    let state = paperStates.get(paper);
 
     // first time setup for this paper
-    if (updateList == null) {
-        updateList = paper._jumpOverUpdateList = [];
-        var graph = paper.model;
+    if (!state) {
+        state = { updateList: [], pending: false, updateView: null };
+        paperStates.set(paper, state);
+        const graph = paper.model;
         graph.on('batch:stop', function() {
             if (this.hasActiveBatch()) return;
             if (!paper.isAsync()) {
@@ -125,17 +132,19 @@ function setupUpdating(jumpOverLinkView) {
             // The links have their updates scheduled, so their routes are not known yet.
             // The connector updates would be merged into the scheduled ones and the jumps
             // drawn at the old crossings of the links updated later.
-            let updateView = paper._jumpOverUpdateView;
-            if (!updateView) {
-                updateView = paper._jumpOverUpdateView = new JumpOverUpdateView({ paper });
+            if (!state.updateView) {
+                state.updateView = new JumpOverUpdateView({ paper });
             }
-            paper._jumpOverPending = true;
+            const { updateView } = state;
+            state.pending = true;
             paper.requestViewUpdate(updateView, updateView.UPDATE_FLAG, updateView.UPDATE_PRIORITY);
         });
         graph.on('reset', function() {
-            updateList = paper._jumpOverUpdateList = [];
+            state.updateList = [];
         });
     }
+
+    const { updateList } = state;
 
     // add this link to a list so it can be updated when some other link is updated
     if (updateList.indexOf(jumpOverLinkView) < 0) {
@@ -155,7 +164,7 @@ function setupUpdating(jumpOverLinkView) {
  * @param {object} batchEvent optional object with info about batch
  */
 function updateJumpOver(paper) {
-    var updateList = paper._jumpOverUpdateList;
+    const { updateList } = paperStates.get(paper);
     for (var i = 0; i < updateList.length; i++) {
         const linkView = updateList[i];
         const updateFlag = linkView.getFlag(linkView.constructor.Flags.CONNECTOR);
@@ -444,7 +453,7 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
 
     var paper = linkView.paper;
 
-    if (paper._jumpOverPending) {
+    if (paperStates.get(paper).pending) {
         // The routes of the other links are not known yet,
         // the jumps are drawn once the paper has updated them.
         return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
