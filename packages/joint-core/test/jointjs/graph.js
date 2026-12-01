@@ -323,6 +323,41 @@ QUnit.module('graph', function(hooks) {
 
                 assert.deepEqual(spy.firstCall.args[1].previousModels, []);
             });
+
+            QUnit.test('fromJSON() passes the cells it replaced as `previousModels`', function(assert) {
+                this.graph.addCells(cells);
+                const json = this.graph.toJSON();
+                const spy = sinon.spy();
+                this.graph.on('reset', spy);
+                const opt = { some: 'option' };
+
+                this.graph.fromJSON(json, opt);
+
+                assert.ok(spy.calledOnce);
+                const options = spy.firstCall.args[1];
+                assert.deepEqual(options.previousModels, cells);
+                assert.equal(options.some, 'option');
+                assert.deepEqual(Object.getOwnPropertySymbols(options), [], 'no internal option is passed');
+                assert.notOk('previousModels' in opt, 'the caller options are not modified');
+            });
+
+            QUnit.test('fromJSON() with layers passes the cells of every layer as `previousModels`', function(assert) {
+                this.graph.addLayer({ id: 'layer1' });
+                const [cell1, cell2] = cells;
+                cell2.set('layer', 'layer1');
+                this.graph.addCells([cell1, cell2]);
+                const json = this.graph.toJSON();
+                assert.ok(Array.isArray(json.layers), 'precondition: the JSON holds layers');
+                const spy = sinon.spy();
+                this.graph.on('reset', spy);
+
+                this.graph.fromJSON(json);
+
+                assert.ok(spy.calledOnce);
+                const options = spy.firstCall.args[1];
+                assert.deepEqual(options.previousModels, [cell1, cell2]);
+                assert.deepEqual(Object.getOwnPropertySymbols(options), [], 'no internal option is passed');
+            });
         });
     });
 

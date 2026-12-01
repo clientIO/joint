@@ -15,6 +15,10 @@ import { GraphHierarchyIndex } from './GraphHierarchyIndex.mjs';
 // The ID of the default graph layer.
 const DEFAULT_LAYER_ID = 'cells';
 
+// Internal `resetCells()` option holding the cells being replaced,
+// for when they were removed from the graph before the call (see `fromJSON()`).
+const PREVIOUS_CELLS = Symbol('joint.previousCells');
+
 export const Graph = Model.extend({
 
     /**
@@ -115,6 +119,10 @@ export const Graph = Model.extend({
         // Set all attributes silently for now.
         this.set(attributes, { silent: true });
 
+        // Resetting the layers removes their cells, so collect them first
+        // for the 'reset' event to report them as `previousModels`.
+        const previousCells = this.getCells();
+
         if (layers) {
             // Reset the layers collection
             // (`layers:reset` is not forwarded to the graph).
@@ -123,7 +131,7 @@ export const Graph = Model.extend({
 
         if (cells) {
             // Reset the cells collection and trigger the 'reset' event.
-            this.resetCells(cells, opt);
+            this.resetCells(cells, { ...opt, [PREVIOUS_CELLS]: previousCells });
         }
 
         return this;
@@ -233,10 +241,14 @@ export const Graph = Model.extend({
      * @description Reset the cells in the graph.
      * Useful for bulk operations and optimizations.
      */
-    resetCells: function(cellInits, options) {
+    resetCells: function(cellInits, resetOptions) {
         const { layerCollection } = this;
-        // Note: `cellInits` is always an array and `options` is always an object.
+        // Note: `cellInits` is always an array and `resetOptions` is always an object.
         // See `wrappers.cells` at the end of this file.
+
+        // The cells of all layers being replaced, reported by the graph `reset` event
+        // the same way `mvc.Collection` reports them by its own `reset` event.
+        const { [PREVIOUS_CELLS]: previousModels = this.getCells(), ...options } = resetOptions;
 
         // When resetting cells, do not set z-index if not provided.
         const prepareOptions = { ...options, ensureZIndex: false };
@@ -258,10 +270,6 @@ export const Graph = Model.extend({
                 throw new Error(`dia.Graph: Layer "${layerId}" does not exist.`);
             }
         }
-
-        // The cells of all layers being replaced, reported by the graph `reset` event
-        // the same way `mvc.Collection` reports them by its own `reset` event.
-        const previousModels = this.getCells();
 
         // Reset each layer's cell collection with the corresponding cells.
         layerCollection.each(layer => {
