@@ -102,6 +102,22 @@ function setupUpdating(jumpOverLinkView) {
         var graph = paper.model;
         graph.on('batch:stop', function() {
             if (this.hasActiveBatch()) return;
+            if (paper.isAsync() && paper.hasScheduledUpdates()) {
+                // The links have their updates scheduled, so their routes are not known yet.
+                // The connector updates would be merged into the scheduled ones and the jumps
+                // drawn at the old crossings of the links updated later.
+                if (paper._jumpOverPending) return;
+                paper._jumpOverPending = true;
+                paper.once('render:done', function onRenderDone() {
+                    if (paper.hasScheduledUpdates()) {
+                        paper.once('render:done', onRenderDone);
+                        return;
+                    }
+                    paper._jumpOverPending = false;
+                    updateJumpOver(paper);
+                });
+                return;
+            }
             updateJumpOver(paper);
         });
         graph.on('reset', function() {
@@ -400,6 +416,14 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
     }
 
     var paper = linkView.paper;
+
+    if (paper._jumpOverPending) {
+        // The routes of the other links are not known yet,
+        // the jumps are drawn once the paper has rendered them.
+        const plainPath = buildPath(createLines(sourcePoint, targetPoint, route), jumpSize, jumpType, radius);
+        return (raw) ? plainPath : plainPath.serialize();
+    }
+
     var graph = paper.model;
     var allLinks = graph.getLinks();
 
@@ -432,9 +456,9 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
         return true;
     });
 
-    // find views for all links
+    // find views for all links (without creating the views of links that are not visible)
     var linkViews = links.map(function(link) {
-        return paper.findViewByModel(link);
+        return paper.getCellView(link);
     });
 
     // Two links can cross only where the bounding boxes of their routes meet,
