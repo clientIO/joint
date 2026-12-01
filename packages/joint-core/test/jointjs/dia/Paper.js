@@ -2264,6 +2264,51 @@ QUnit.module('joint.dia.Paper', function(hooks) {
 
     });
 
+    QUnit.module('async = TRUE, render:done', function() {
+
+        // Resolves with `true` when `render:done` is triggered, or with `false` after a timeout.
+        const onRenderDone = (paper) => new Promise((resolve) => {
+            const timeoutId = setTimeout(() => resolve(false), 500);
+            paper.once('render:done', () => {
+                clearTimeout(timeoutId);
+                resolve(true);
+            });
+        });
+
+        QUnit.test('is triggered after updates that only hide cells', async function(assert) {
+
+            const afterRenderSpy = sinon.spy();
+            const testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                viewManagement: true,
+                cellVisibility: (cell) => !cell.get('hidden'),
+                afterRender: afterRenderSpy
+            });
+
+            const rect = new joint.shapes.standard.Rectangle({ size: { width: 100, height: 100 }});
+            rect.addTo(graph);
+            assert.ok(await onRenderDone(testPaper), 'precondition: the cell is rendered');
+            assert.equal(cellNodesCount(testPaper), 1);
+            afterRenderSpy.resetHistory();
+
+            // The scheduled update unmounts the view.
+            rect.set('hidden', true);
+            rect.translate(10, 0);
+            assert.ok(await onRenderDone(testPaper), 'triggered after the update hides the cell');
+            assert.equal(cellNodesCount(testPaper), 0);
+
+            // The scheduled update is merged into the updates of the unmounted view.
+            rect.translate(10, 0);
+            assert.ok(await onRenderDone(testPaper), 'triggered after an update of a hidden cell');
+
+            assert.equal(afterRenderSpy.callCount, 2, 'afterRender is called for both updates');
+
+            testPaper.remove();
+        });
+    });
+
     QUnit.module('async = TRUE, frozen = TRUE', function(hooks) {
 
         hooks.beforeEach(function() {
