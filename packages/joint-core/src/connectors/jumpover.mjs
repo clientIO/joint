@@ -99,7 +99,7 @@ function getPathBBox(sourcePoint, targetPoint, route) {
 const paperStates = new WeakMap();
 
 // The paper updates the `updater` after the links (`LinkView.UPDATE_PRIORITY` is 1),
-// so the jumps are drawn once the routes of all the links are known.
+// so the jumps are drawn once the routes of all the links are known (see #3636).
 const UPDATER_PRIORITY = 4;
 const UPDATER_FLAG = 1;
 
