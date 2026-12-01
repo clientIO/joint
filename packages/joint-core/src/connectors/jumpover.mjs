@@ -1,5 +1,6 @@
 import * as util from '../util/index.mjs';
 import * as g from '../g/index.mjs';
+import { UPDATABLE_MARKER } from '../dia/symbols.mjs';
 
 // default size of jump if not specified in options
 var JUMP_SIZE = 5;
@@ -113,6 +114,7 @@ function setupUpdating(jumpOverLinkView) {
             updateList: [],
             pending: false,
             updater: {
+                [UPDATABLE_MARKER]: true,
                 cid: util.uniqueId('jumpover'),
                 DETACHABLE: false,
                 confirmUpdate() {
