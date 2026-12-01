@@ -265,11 +265,12 @@ function shouldFlipJump(line) {
 /**
  * Assemble `D` attribute of a SVG path by iterating given lines.
  * @param {g.line[]} lines source lines to use
- * @param {number} jumpSize the size of jump arc (length empty spot on a line)
  * @param {number} radius the radius
+ * @param {number} [jumpSize] the size of jump arc (length empty spot on a line), for the jump lines
+ * @param {string} [jumpType] the type of the jumps, for the jump lines
  * @return {string}
  */
-function buildPath(lines, jumpSize, jumpType, radius) {
+function buildPath(lines, radius, jumpSize, jumpType) {
 
     var path = new g.Path();
     var segment;
@@ -392,6 +393,20 @@ function buildRoundedSegment(offset, path, curr, prev, next) {
 }
 
 /**
+ * The path of the route of a link without any jumps.
+ * @param {g.point} sourcePoint start point of the link
+ * @param {g.point} targetPoint end point of the link
+ * @param {g.point[]} route of the link
+ * @param {number} radius the radius of the corners
+ * @param {boolean} raw whether to return `g.Path` instead of the path data
+ * @return {g.Path|string}
+ */
+function buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw) {
+    const path = buildPath(createLines(sourcePoint, targetPoint, route), radius);
+    return (raw) ? path : path.serialize();
+}
+
+/**
  * Actual connector function that will be run on every update.
  * @param {g.point} sourcePoint start point of this link
  * @param {g.point} targetPoint end point of this link
@@ -420,19 +435,15 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
     if (paper._jumpOverPending) {
         // The routes of the other links are not known yet,
         // the jumps are drawn once the paper has rendered them.
-        const plainPath = buildPath(createLines(sourcePoint, targetPoint, route), jumpSize, jumpType, radius);
-        return (raw) ? plainPath : plainPath.serialize();
+        return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
     }
 
     var graph = paper.model;
     var allLinks = graph.getLinks();
 
-    // there is just one link, draw it directly
+    // there is just one link, there is nothing to jump over
     if (allLinks.length === 1) {
-        return buildPath(
-            createLines(sourcePoint, targetPoint, route),
-            jumpSize, jumpType, radius
-        );
+        return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
     }
 
     var thisModel = linkView.model;
@@ -531,6 +542,6 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
         return resultLines;
     }, []);
 
-    var path = buildPath(jumpingLines, jumpSize, jumpType, radius);
+    var path = buildPath(jumpingLines, radius, jumpSize, jumpType);
     return (raw) ? path : path.serialize();
 };
