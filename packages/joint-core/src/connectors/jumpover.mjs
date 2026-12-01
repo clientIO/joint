@@ -1,5 +1,6 @@
 import * as util from '../util/index.mjs';
 import * as g from '../g/index.mjs';
+import { View } from '../mvc/index.mjs';
 
 // default size of jump if not specified in options
 var JUMP_SIZE = 5;
@@ -92,6 +93,21 @@ function getPathBBox(sourcePoint, targetPoint, route) {
     return new g.Polyline([].concat(sourcePoint, route || [], targetPoint)).bbox();
 }
 
+// A view the paper updates after the links (`LinkView.UPDATE_PRIORITY` is 1),
+// so the jumps are drawn once the routes of all the links are known.
+// It does not need to be a view, see https://github.com/clientIO/joint/issues/3636.
+const JumpOverUpdateView = View.extend({
+    DETACHABLE: false,
+    UPDATE_PRIORITY: 4,
+    UPDATE_FLAG: 1,
+    confirmUpdate() {
+        const { paper } = this.options;
+        paper._jumpOverPending = false;
+        updateJumpOver(paper);
+        return 0;
+    }
+});
+
 function setupUpdating(jumpOverLinkView) {
     var paper = jumpOverLinkView.paper;
     var updateList = paper._jumpOverUpdateList;
@@ -102,23 +118,19 @@ function setupUpdating(jumpOverLinkView) {
         var graph = paper.model;
         graph.on('batch:stop', function() {
             if (this.hasActiveBatch()) return;
-            if (paper.isAsync() && paper.hasScheduledUpdates()) {
-                // The links have their updates scheduled, so their routes are not known yet.
-                // The connector updates would be merged into the scheduled ones and the jumps
-                // drawn at the old crossings of the links updated later.
-                if (paper._jumpOverPending) return;
-                paper._jumpOverPending = true;
-                paper.once('render:done', function onRenderDone() {
-                    if (paper.hasScheduledUpdates()) {
-                        paper.once('render:done', onRenderDone);
-                        return;
-                    }
-                    paper._jumpOverPending = false;
-                    updateJumpOver(paper);
-                });
+            if (!paper.isAsync()) {
+                updateJumpOver(paper);
                 return;
             }
-            updateJumpOver(paper);
+            // The links have their updates scheduled, so their routes are not known yet.
+            // The connector updates would be merged into the scheduled ones and the jumps
+            // drawn at the old crossings of the links updated later.
+            let updateView = paper._jumpOverUpdateView;
+            if (!updateView) {
+                updateView = paper._jumpOverUpdateView = new JumpOverUpdateView({ paper });
+            }
+            paper._jumpOverPending = true;
+            paper.requestViewUpdate(updateView, updateView.UPDATE_FLAG, updateView.UPDATE_PRIORITY);
         });
         graph.on('reset', function() {
             updateList = paper._jumpOverUpdateList = [];
@@ -434,7 +446,7 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
 
     if (paper._jumpOverPending) {
         // The routes of the other links are not known yet,
-        // the jumps are drawn once the paper has rendered them.
+        // the jumps are drawn once the paper has updated them.
         return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
     }
 
