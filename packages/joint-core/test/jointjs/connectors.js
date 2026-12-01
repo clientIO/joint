@@ -632,15 +632,6 @@ QUnit.module('connectors', function(hooks) {
                 } while (paper.hasScheduledUpdates());
             }
 
-            // The registered views of the paper that are not cell views or layer views
-            // (the view that redraws the jumps).
-            function getRegisteredUpdateViews() {
-                return Object.values(joint.mvc.views).filter((view) => {
-                    return view && view.options && view.options.paper === paper && typeof view.confirmUpdate === 'function'
-                        && !(view instanceof joint.dia.CellView) && !(view instanceof joint.dia.LayerView);
-                });
-            }
-
             function getJumpCenters(link) {
                 const path = paper.findViewByModel(link).getConnection();
                 const jumps = [];
@@ -679,15 +670,14 @@ QUnit.module('connectors', function(hooks) {
 
                 assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
 
-                // The jumps are redrawn by the same view after every batch.
+                // The jumps are redrawn after every batch, without mounting anything.
                 const mountedCount = paper.getMountedViews().length;
                 graph.startBatch('route');
                 a.vertices([]);
                 graph.stopBatch('route');
                 await waitForRender();
-                assert.equal(paper.getMountedViews().length, mountedCount, 'no view is added for another batch');
+                assert.equal(paper.getMountedViews().length, mountedCount, 'nothing is mounted for another batch');
                 assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }]);
-                assert.deepEqual(getRegisteredUpdateViews(), [], 'the view is not registered once the jumps are drawn');
             });
 
             QUnit.test('the jumps are drawn after a reset that drops the scheduled update', async function(assert) {
@@ -706,7 +696,6 @@ QUnit.module('connectors', function(hooks) {
 
                 const [, newB] = graph.getLinks();
                 assert.deepEqual(getJumpCenters(newB), [{ x: 200, y: 100 }]);
-                assert.deepEqual(getRegisteredUpdateViews(), [], 'the view is not registered after the reset');
             });
 
             QUnit.test('no views are created for the links that are not visible', async function(assert) {

@@ -1,6 +1,5 @@
 import * as util from '../util/index.mjs';
 import * as g from '../g/index.mjs';
-import { View, views } from '../mvc/index.mjs';
 
 // default size of jump if not specified in options
 var JUMP_SIZE = 5;
@@ -96,26 +95,13 @@ function getPathBBox(sourcePoint, targetPoint, route) {
 // The jumpover state of each paper:
 // - `updateList`: the views of the links with the jumpover connector
 // - `pending`: the jumps are drawn once the paper has updated the links
-// - `updateView`: the view that draws them
+// - `updater`: updated by the paper after the links, it draws the jumps
 const paperStates = new WeakMap();
 
-// A view the paper updates after the links (`LinkView.UPDATE_PRIORITY` is 1),
+// The paper updates the `updater` after the links (`LinkView.UPDATE_PRIORITY` is 1),
 // so the jumps are drawn once the routes of all the links are known.
-// It is in the view registry (where the paper looks it up) only while its update is scheduled,
-// so it does not keep a removed paper. It does not need to be a view,
-// see https://github.com/clientIO/joint/issues/3636.
-const JumpOverUpdateView = View.extend({
-    DETACHABLE: false,
-    UPDATE_PRIORITY: 4,
-    UPDATE_FLAG: 1,
-    confirmUpdate() {
-        const { paper } = this.options;
-        views[this.cid] = null;
-        paperStates.get(paper).pending = false;
-        updateJumpOver(paper);
-        return 0;
-    }
-});
+const UPDATER_PRIORITY = 4;
+const UPDATER_FLAG = 1;
 
 function setupUpdating(jumpOverLinkView) {
     const { paper } = jumpOverLinkView;
@@ -123,7 +109,17 @@ function setupUpdating(jumpOverLinkView) {
 
     // first time setup for this paper
     if (!state) {
-        state = { updateList: [], pending: false, updateView: null };
+        state = {
+            updateList: [],
+            pending: false,
+            updater: {
+                confirmUpdate() {
+                    state.pending = false;
+                    updateJumpOver(paper);
+                    return 0;
+                }
+            }
+        };
         paperStates.set(paper, state);
         const graph = paper.model;
         graph.on('batch:stop', function() {
@@ -135,19 +131,13 @@ function setupUpdating(jumpOverLinkView) {
             // The links have their updates scheduled, so their routes are not known yet.
             // The connector updates would be merged into the scheduled ones and the jumps
             // drawn at the old crossings of the links updated later.
-            if (!state.updateView) {
-                state.updateView = new JumpOverUpdateView({ paper });
-            }
-            const { updateView } = state;
-            views[updateView.cid] = updateView;
             state.pending = true;
-            paper.requestViewUpdate(updateView, updateView.UPDATE_FLAG, updateView.UPDATE_PRIORITY);
+            paper.requestViewUpdate(state.updater, UPDATER_FLAG, UPDATER_PRIORITY);
         });
         graph.on('reset', function() {
             state.updateList = [];
             // The paper drops the scheduled updates on reset.
             state.pending = false;
-            if (state.updateView) views[state.updateView.cid] = null;
         });
     }
 

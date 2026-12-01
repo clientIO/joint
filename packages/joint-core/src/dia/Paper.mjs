@@ -303,6 +303,12 @@ const backgroundPatterns = {
 
 const CELL_VIEW_PLACEHOLDER_MARKER = Symbol('joint.cellViewPlaceholderMarker');
 
+// The ids of the objects that are not views, but are updated by a paper
+// (`requestViewUpdate()` with an object implementing `confirmUpdate(flag, opt)`).
+// Internal for now, see https://github.com/clientIO/joint/issues/3636.
+const updatableIds = new WeakMap();
+let updatableCounter = 0;
+
 // Is `target`, or any of its ancestors up to and including `boundary`, one of `tagNames`?
 // The press target of `<button><span>Save</span></button>` is the SPAN, so testing the
 // target alone would tell us nothing about the control it belongs to.
@@ -717,6 +723,8 @@ export const Paper = View.extend({
             disabled: false,
             idle: false,
             freshAfterReset: true,
+            // The scheduled objects that are not views, by id.
+            updatables: {},
         };
     },
 
@@ -1583,7 +1591,11 @@ export const Paper = View.extend({
                 : this.wakeUp();
         }
         const { FLAG_REMOVE, FLAG_INSERT } = this;
-        const { UPDATE_PRIORITY, cid } = view;
+        // A view or the placeholder of a cell view have a `cid`,
+        // an object that only implements `confirmUpdate()` does not.
+        const isView = typeof view.cid === 'string';
+        const cid = isView ? view.cid : this._scheduleUpdatable(view);
+        const UPDATE_PRIORITY = isView ? view.UPDATE_PRIORITY : priority;
 
         let priorityUpdates = updates.priorities[priority];
         if (!priorityUpdates) priorityUpdates = updates.priorities[priority] = {};
@@ -1614,7 +1626,17 @@ export const Paper = View.extend({
         }
         priorityUpdates[cid] |= type;
         const viewUpdateFn = options.onViewUpdate;
-        if (typeof viewUpdateFn === 'function') viewUpdateFn.call(this, view, type, priority, opt || {}, this);
+        if (isView && typeof viewUpdateFn === 'function') viewUpdateFn.call(this, view, type, priority, opt || {}, this);
+    },
+
+    _scheduleUpdatable: function(updatable) {
+        let id = updatableIds.get(updatable);
+        if (!id) {
+            id = `updatable${++updatableCounter}`;
+            updatableIds.set(updatable, id);
+        }
+        this._updates.updatables[id] = updatable;
+        return id;
     },
 
     dumpViewUpdate: function(view) {
@@ -1940,6 +1962,22 @@ export const Paper = View.extend({
                 if (updateCount >= batchSize) {
                     empty = false;
                     break main;
+                }
+                const updatable = updates.updatables[cid];
+                if (updatable) {
+                    // Not a view: it is not checked for visibility and not mounted.
+                    const leftoverUpdatableFlag = updatable.confirmUpdate(priorityUpdates[cid], opt);
+                    if (leftoverUpdatableFlag > 0) {
+                        priorityUpdates[cid] = leftoverUpdatableFlag;
+                        postponeCount++;
+                        empty = false;
+                        continue;
+                    }
+                    delete updates.updatables[cid];
+                    delete priorityUpdates[cid];
+                    if (maxPriority > priority) maxPriority = priority;
+                    updateCount++;
+                    continue;
                 }
                 var view = viewsRegistry[cid];
                 if (!view) {

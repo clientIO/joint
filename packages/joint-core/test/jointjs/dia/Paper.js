@@ -2359,6 +2359,79 @@ QUnit.module('joint.dia.Paper', function(hooks) {
 
     });
 
+    // Internal for now, see https://github.com/clientIO/joint/issues/3636.
+    QUnit.module('requestViewUpdate() with an object that is not a view', function(hooks) {
+
+        let testPaper;
+
+        const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+        hooks.beforeEach(function() {
+            testPaper = new Paper({
+                el: paperEl,
+                model: graph,
+                async: true,
+                cellViewNamespace: joint.shapes
+            });
+        });
+
+        hooks.afterEach(function() {
+            testPaper.remove();
+        });
+
+        QUnit.test('is updated after the views with a lower priority', async function(assert) {
+            const link = new joint.shapes.standard.Link({ source: { x: 0, y: 0 }, target: { x: 100, y: 0 }});
+            link.addTo(graph);
+            await nextFrame();
+            const linkView = testPaper.findViewByModel(link);
+            const linkUpdateSpy = sinon.spy(linkView, 'confirmUpdate');
+            const updatable = { confirmUpdate: sinon.spy(() => 0) };
+            const mountedCount = testPaper.getMountedViews().length;
+
+            testPaper.requestViewUpdate(updatable, 1, 4);
+            link.target({ x: 200, y: 0 });
+            await nextFrame();
+
+            assert.ok(updatable.confirmUpdate.calledOnce);
+            assert.ok(updatable.confirmUpdate.calledWith(1));
+            assert.ok(linkUpdateSpy.calledBefore(updatable.confirmUpdate), 'after the link');
+            assert.notOk(testPaper.hasScheduledUpdates());
+            assert.equal(testPaper.getMountedViews().length, mountedCount, 'it is not mounted');
+            assert.ok(testPaper.options.onViewUpdate, 'precondition');
+
+            testPaper.requestViewUpdate(updatable, 1, 4);
+            await nextFrame();
+            assert.ok(updatable.confirmUpdate.calledTwice, 'it can be scheduled again');
+        });
+
+        QUnit.test('is not passed to the onViewUpdate callback', function(assert) {
+            const onViewUpdateSpy = sinon.spy();
+            testPaper.options.onViewUpdate = onViewUpdateSpy;
+            testPaper.requestViewUpdate({ confirmUpdate: () => 0 }, 1, 4);
+            assert.ok(onViewUpdateSpy.notCalled);
+        });
+
+        QUnit.test('is not updated while the paper is frozen', async function(assert) {
+            const updatable = { confirmUpdate: sinon.spy(() => 0) };
+            testPaper.freeze();
+            testPaper.requestViewUpdate(updatable, 1, 4);
+            await nextFrame();
+            assert.ok(updatable.confirmUpdate.notCalled);
+            testPaper.unfreeze();
+            await nextFrame();
+            assert.ok(updatable.confirmUpdate.calledOnce);
+        });
+
+        QUnit.test('is dropped on reset', async function(assert) {
+            const updatable = { confirmUpdate: sinon.spy(() => 0) };
+            testPaper.requestViewUpdate(updatable, 1, 4);
+            graph.resetCells([]);
+            await nextFrame();
+            assert.ok(updatable.confirmUpdate.notCalled);
+            assert.notOk(testPaper.hasScheduledUpdates());
+        });
+    });
+
     QUnit.module('async = TRUE, frozen = TRUE', function(hooks) {
 
         hooks.beforeEach(function() {
