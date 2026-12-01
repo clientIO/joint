@@ -115,6 +115,10 @@ export const Graph = Model.extend({
         // Set all attributes silently for now.
         this.set(attributes, { silent: true });
 
+        // Resetting the layers removes their cells, so collect them first
+        // for the 'reset' event to report them as `previousModels`.
+        const previousCells = this.getCells();
+
         if (layers) {
             // Reset the layers collection
             // (`layers:reset` is not forwarded to the graph).
@@ -123,7 +127,8 @@ export const Graph = Model.extend({
 
         if (cells) {
             // Reset the cells collection and trigger the 'reset' event.
-            this.resetCells(cells, opt);
+            // Not `resetCells()`: it would report the cells left after the layers reset.
+            this._resetCells(cells, previousCells, opt || {});
         }
 
         return this;
@@ -234,9 +239,22 @@ export const Graph = Model.extend({
      * Useful for bulk operations and optimizations.
      */
     resetCells: function(cellInits, options) {
-        const { layerCollection } = this;
         // Note: `cellInits` is always an array and `options` is always an object.
         // See `wrappers.cells` at the end of this file.
+        return this._resetCells(cellInits, this.getCells(), options);
+    },
+
+    /**
+     * @private
+     * @description Reset the cells in the graph.
+     * @param {Array} cellInits - The new cells.
+     * @param {Array<dia.Cell>} previousModels - The cells being replaced, reported
+     * by the graph `reset` event the same way `mvc.Collection` reports them
+     * by its own `reset` event.
+     * @param {Object} options - The options passed to the `reset` events.
+     */
+    _resetCells: function(cellInits, previousModels, options) {
+        const { layerCollection } = this;
 
         // When resetting cells, do not set z-index if not provided.
         const prepareOptions = { ...options, ensureZIndex: false };
@@ -269,7 +287,7 @@ export const Graph = Model.extend({
         // Backwards compatibility: use default layer collection
         // The `collection` parameter is retained for backwards compatibility,
         // and it is subject to removal in future releases.
-        this.trigger('reset', this.getDefaultLayer().cellCollection, options);
+        this.trigger('reset', this.getDefaultLayer().cellCollection, { ...options, previousModels });
 
         return this;
     },
