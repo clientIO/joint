@@ -113,6 +113,8 @@ function setupUpdating(jumpOverLinkView) {
             updateList: [],
             pending: false,
             updater: {
+                cid: util.uniqueId('jumpover'),
+                DETACHABLE: false,
                 confirmUpdate() {
                     state.pending = false;
                     updateJumpOver(paper);
