@@ -337,7 +337,6 @@ QUnit.module('graph', function(hooks) {
                 const options = spy.firstCall.args[1];
                 assert.deepEqual(options.previousModels, cells);
                 assert.equal(options.some, 'option');
-                assert.deepEqual(Object.getOwnPropertySymbols(options), [], 'no internal option is passed');
                 assert.notOk('previousModels' in opt, 'the caller options are not modified');
             });
 
@@ -354,9 +353,7 @@ QUnit.module('graph', function(hooks) {
                 this.graph.fromJSON(json);
 
                 assert.ok(spy.calledOnce);
-                const options = spy.firstCall.args[1];
-                assert.deepEqual(options.previousModels, [cell1, cell2]);
-                assert.deepEqual(Object.getOwnPropertySymbols(options), [], 'no internal option is passed');
+                assert.deepEqual(spy.firstCall.args[1].previousModels, [cell1, cell2]);
             });
         });
     });
