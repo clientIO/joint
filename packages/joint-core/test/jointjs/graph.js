@@ -283,6 +283,47 @@ QUnit.module('graph', function(hooks) {
 
             assert.ok(allNewCellsExist && noOldCellsExist);
         });
+
+        QUnit.module('reset event', function() {
+
+            QUnit.test('passes the cells it replaced as `previousModels`', function(assert) {
+                this.graph.addCells(cells);
+                const spy = sinon.spy();
+                this.graph.on('reset', spy);
+                const opt = { some: 'option' };
+
+                this.graph.resetCells([new joint.shapes.standard.Rectangle()], opt);
+
+                assert.ok(spy.calledOnce);
+                const options = spy.firstCall.args[1];
+                assert.deepEqual(options.previousModels, cells);
+                assert.equal(options.some, 'option');
+                assert.notOk('previousModels' in opt, 'the caller options are not modified');
+            });
+
+            QUnit.test('passes the cells of every layer as `previousModels`', function(assert) {
+                this.graph.addLayer({ id: 'layer1' });
+                const [cell1, cell2] = cells;
+                cell2.set('layer', 'layer1');
+                this.graph.addCells([cell1, cell2]);
+                const spy = sinon.spy();
+                this.graph.on('reset', spy);
+
+                this.graph.resetCells([]);
+
+                assert.ok(spy.calledOnce);
+                assert.deepEqual(spy.firstCall.args[1].previousModels, [cell1, cell2]);
+            });
+
+            QUnit.test('passes an empty `previousModels` for an empty graph', function(assert) {
+                const spy = sinon.spy();
+                this.graph.on('reset', spy);
+
+                this.graph.resetCells(cells);
+
+                assert.deepEqual(spy.firstCall.args[1].previousModels, []);
+            });
+        });
     });
 
     QUnit.module('syncCells()', function(hooks) {

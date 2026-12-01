@@ -259,6 +259,10 @@ export const Graph = Model.extend({
             }
         }
 
+        // The cells of all layers being replaced, reported by the graph `reset` event
+        // the same way `mvc.Collection` reports them by its own `reset` event.
+        const previousModels = this.getCells();
+
         // Reset each layer's cell collection with the corresponding cells.
         layerCollection.each(layer => {
             layer.cellCollection.reset(layerCellsMap[layer.id], options);
@@ -269,7 +273,7 @@ export const Graph = Model.extend({
         // Backwards compatibility: use default layer collection
         // The `collection` parameter is retained for backwards compatibility,
         // and it is subject to removal in future releases.
-        this.trigger('reset', this.getDefaultLayer().cellCollection, options);
+        this.trigger('reset', this.getDefaultLayer().cellCollection, { ...options, previousModels });
 
         return this;
     },
