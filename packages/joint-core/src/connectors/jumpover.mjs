@@ -1,6 +1,6 @@
 import * as util from '../util/index.mjs';
 import * as g from '../g/index.mjs';
-import { View } from '../mvc/index.mjs';
+import { View, views } from '../mvc/index.mjs';
 
 // default size of jump if not specified in options
 var JUMP_SIZE = 5;
@@ -101,13 +101,16 @@ const paperStates = new WeakMap();
 
 // A view the paper updates after the links (`LinkView.UPDATE_PRIORITY` is 1),
 // so the jumps are drawn once the routes of all the links are known.
-// It does not need to be a view, see https://github.com/clientIO/joint/issues/3636.
+// It is in the view registry (where the paper looks it up) only while its update is scheduled,
+// so it does not keep a removed paper. It does not need to be a view,
+// see https://github.com/clientIO/joint/issues/3636.
 const JumpOverUpdateView = View.extend({
     DETACHABLE: false,
     UPDATE_PRIORITY: 4,
     UPDATE_FLAG: 1,
     confirmUpdate() {
         const { paper } = this.options;
+        views[this.cid] = null;
         paperStates.get(paper).pending = false;
         updateJumpOver(paper);
         return 0;
@@ -136,11 +139,15 @@ function setupUpdating(jumpOverLinkView) {
                 state.updateView = new JumpOverUpdateView({ paper });
             }
             const { updateView } = state;
+            views[updateView.cid] = updateView;
             state.pending = true;
             paper.requestViewUpdate(updateView, updateView.UPDATE_FLAG, updateView.UPDATE_PRIORITY);
         });
         graph.on('reset', function() {
             state.updateList = [];
+            // The paper drops the scheduled updates on reset.
+            state.pending = false;
+            if (state.updateView) views[state.updateView.cid] = null;
         });
     }
 
