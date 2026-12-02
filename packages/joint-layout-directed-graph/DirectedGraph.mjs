@@ -120,9 +120,6 @@ export const DirectedGraph = {
             graph.resetCells(graphOrCells, { dry: true, sort: false });
         }
 
-        // This is not needed anymore.
-        graphOrCells = null;
-
         opt = util.defaults(opt || {}, {
             resizeClusters: true,
             clusterPadding: 10,
@@ -212,6 +209,9 @@ export const DirectedGraph = {
         }
 
         graph.stopBatch('layout');
+
+        // Emptying the temporary graph removes the listener it put on each cell.
+        if (graph !== graphOrCells) graph.resetCells([], { dry: true });
 
         // Width and height of the graph extended by margins.
         var glSize = glGraph.graph();

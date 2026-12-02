@@ -66,6 +66,9 @@ export function layout(graphOrCells: dia.Graph | dia.Cell[], options?: Options):
     applyLayoutResult(graph, geomGraph, finalOptions);
     graph.stopBatch(LAYOUT_BATCH_NAME);
 
+    // Emptying the temporary graph removes the listener it put on each cell.
+    if (graph !== graphOrCells) graph.resetCells([], { dry: true });
+
     const bbox = geomGraph.boundingBox;
     const margins = geomGraph.margins;
 

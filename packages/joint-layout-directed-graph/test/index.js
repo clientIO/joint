@@ -761,6 +761,35 @@ QUnit.module('DirectedGraph', function(hooks) {
             assert.ok(el2.position().x > 0 && el2.position().y > 0);
             assert.ok(el1.position().x < el2.position().x);
         });
+
+        QUnit.test('should keep a cell in its graph when its layer changes after the layout of an array of cells', (assert) => {
+
+            const graph = new joint.dia.Graph({}, { cellNamespace: joint.shapes });
+            graph.addLayer({ id: 'layer1' });
+
+            const el1 = new joint.shapes.standard.Rectangle({
+                id: '1',
+                size: { width: 60, height: 100 },
+            });
+            const el2 = new joint.shapes.standard.Rectangle({
+                id: '2',
+                size: { width: 40, height: 80 },
+            });
+            const link = new joint.shapes.standard.Link({
+                id: 'link',
+                source: { id: el1.id },
+                target: { id: el2.id },
+            });
+
+            graph.addCells([el1, el2, link]);
+
+            DirectedGraph.layout([el1, el2, link]);
+
+            el1.layer('layer1');
+
+            assert.strictEqual(graph.getCell(el1.id), el1);
+            assert.ok(graph.getLayer('layer1').getCells().includes(el1));
+        });
     });
 
 });
