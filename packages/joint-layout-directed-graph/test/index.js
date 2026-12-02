@@ -760,6 +760,7 @@ QUnit.module('DirectedGraph', function(hooks) {
             assert.ok(el1.position().x > 0 && el1.position().y > 0);
             assert.ok(el2.position().x > 0 && el2.position().y > 0);
             assert.ok(el1.position().x < el2.position().x);
+            assert.equal(graph.getCells().length, 3);
         });
 
         QUnit.test('should keep a cell in its graph when its layer changes after the layout of an array of cells', (assert) => {
