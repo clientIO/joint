@@ -291,7 +291,7 @@ export class RouterService {
 
         // connection directions flags for avoid shapes' pins.
         // The flags are used to indicate which directions a pin can connect to.
-        // The values are defined in the `ConnDirFlags` enum in `libavoid-js`.
+        // The values are defined in the `ConnDirFlag` enum in `libavoid-js`.
         this.connectionDirections = {
             top: 1,
             right: 8,
@@ -300,7 +300,7 @@ export class RouterService {
             all: 15,
         };
 
-        this.provider.on('connector:changed', (linkId, points) => this.routeLink(linkId, points));
+        this.provider.on('connector:changed', (linkId, points, isValid) => this.routeLink(linkId, points, isValid));
         this.provider.on('processed', () => {
             if (!this.pass?.quiet) this.trigger('idle');
         });
@@ -380,7 +380,10 @@ export class RouterService {
             // Main-thread provider: the sync failed inside this call. Do not
             // stay started over a partially populated engine.
             this.stop();
-            throw error;
+            // A `destroy()` from a callback during the sync is a normal
+            // teardown, as on the asynchronous path below.
+            this.rethrowUnlessDestroyed(error);
+            return;
         }
         initialSync.catch((error) => this.rethrowUnlessDestroyed(error));
     }
@@ -535,6 +538,8 @@ export class RouterService {
      * provider - resolves with `{ status: 'cancelled' }` instead of
      * rejecting, so fire-and-forget callers are not left with unhandled
      * rejections; provider errors unrelated to destruction still reject.
+     * A pass superseded by {@link start} while still queued also resolves
+     * with `{ status: 'cancelled' }`.
      *
      * Passes run strictly one after another: a pass invoked while another
      * is still in flight waits for it, since each pass replaces the
@@ -594,6 +599,8 @@ export class RouterService {
 
     private async performRoute(cells: dia.Cell[]): Promise<RoutingResult> {
         if (this.destroyed) return { status: 'cancelled' };
+        // A queued one-shot pass must not replace the full graph installed by start().
+        if (this.isStarted) return { status: 'cancelled' };
 
         // Passes are serialized (see `route()`) and cannot run while started,
         // so every route applied until the provider reports the pass as
@@ -908,8 +915,9 @@ export class RouterService {
      *
      * @param linkId - Id of the link whose route changed.
      * @param points - The new route, including the source and target points.
+     * @param isValid - `false` if avoid found no route and fell back to a straight line between the ends.
      */
-    private routeLink(linkId: dia.Cell.ID, points: dia.Point[]): void {
+    private routeLink(linkId: dia.Cell.ID, points: dia.Point[], isValid: boolean): void {
         // `destroy()` may have been called from a consumer callback while the
         // pass that produced this route was still running (the main-thread
         // provider's `destroy()` does not stop the engine mid-transaction);
@@ -920,7 +928,7 @@ export class RouterService {
         // computing its route or became unroutable, so check for existence and validity before applying the route.
         if (!link || !this.provider.hasConnector(linkId)) return;
 
-        const fallback = !points || !this.isRouteValid(points, link);
+        const fallback = !isValid || !points || !this.isRouteValid(points, link);
 
         if (fallback) {
             this.applyFallbackRoute(link);
@@ -1089,9 +1097,10 @@ export class RouterService {
     }
 
     /**
-     * Determines whether the avoid route should be used or whether to
-     * fall back to the `rightAngle` router. Avoid does not expose a
-     * dedicated way to check this, so heuristics are used instead.
+     * Determines whether a route avoid did find (see `ConnRef.hasValidRoute()`)
+     * should be used or whether to fall back to the `rightAngle` router.
+     * Avoid still reports a route as found when the linked elements overlap,
+     * e.g. a straight line running backwards from one port to the other.
      *
      * @param route - The route computed by avoid, including the source and target points.
      * @param link - The link the route was computed for.
@@ -1111,23 +1120,15 @@ export class RouterService {
             return false;
         }
 
-        const size = route.length; // includes the source and target points
-        if (size > 2) {
-            // A route with more than two points is considered valid.
+        // Avoid always returns at least the source and target points. Only a
+        // straight, two-point route can be the degenerate one between
+        // overlapping elements; a route with more points is considered valid.
+        if (route.length > 2) {
             return true;
-        }
-
-        if (size < 2) {
-            return false;
         }
 
         const sourcePoint = route[0]!;
         const targetPoint = route[route.length - 1]!;
-
-        if (sourcePoint.x !== targetPoint.x && sourcePoint.y !== targetPoint.y) {
-            // The route is not straight.
-            return false;
-        }
 
         if (sourcePortId && targetElement!.getBBox().inflate(this.options.shapeBufferDistance).containsPoint(sourcePoint)) {
             // The source point is inside the target element.

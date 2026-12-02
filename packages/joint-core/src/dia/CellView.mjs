@@ -5,6 +5,7 @@ import {
     guid,
     omit,
     parseDOMJSON,
+    getNodeSelector,
     isFunction,
     isObject,
     isPlainObject,
@@ -22,6 +23,7 @@ import $ from '../mvc/Dom/index.mjs';
 import { HighlighterView } from './HighlighterView.mjs';
 import { evalAttributes, evalAttribute } from './attributes/eval.mjs';
 import { CELL_VIEW_MARKER } from './symbols.mjs';
+import { elementFromPoint, getEventTargetInRootOf } from './event-target.mjs';
 
 const HighlightingTypes = {
     DEFAULT: 'default',
@@ -432,22 +434,34 @@ export const CellView = View.extend({
         return link.findView(paper);
     },
 
+    /**
+     * @public
+     * @internal not documented
+     * @description Finds the id of the port the node belongs to (the closest
+     * `port` attribute). A numeric port id is restored from the string it is
+     * stored as in the DOM.
+     * @param {Element} node
+     * @returns {string|number|null} The port id or `null` if the node does not belong to a port.
+     */
+    findNodePortId: function(node) {
+        const portNode = this.findAttributeNode('port', node);
+        if (!portNode) return null;
+        const port = portNode.getAttribute('port');
+        return (portNode.getAttribute('port-id-type') === 'number') ? Number(port) : port;
+    },
+
     getLinkEnd: function(magnet, ...args) {
 
         const model = this.model;
         const id = model.id;
-        // Find a node with the `port` attribute set on it.
-        const portNode = this.findAttributeNode('port', magnet);
+        // Find the port the magnet belongs to.
+        const port = this.findNodePortId(magnet);
         // Find a unique `selector` of the element under pointer that is a magnet.
-        const selector = magnet.getAttribute('joint-selector');
+        const selector = getNodeSelector(magnet);
 
         const end = { id: id };
         if (selector != null) end.magnet = selector;
-        if (portNode != null) {
-            let port = portNode.getAttribute('port');
-            if (portNode.getAttribute('port-id-type') === 'number') {
-                port = parseInt(port, 10);
-            }
+        if (port != null) {
             end.port = port;
             if (!model.hasPort(port) && !selector) {
                 // port created via the `port` attribute (not API)
@@ -745,7 +759,7 @@ export const CellView = View.extend({
             nodePosition.round(1);
             nodeMatrix.e = nodePosition.x;
             nodeMatrix.f = nodePosition.y;
-            node.setAttribute('transform', V.matrixToTransformString(nodeMatrix));
+            V(node).attr('transform', V.matrixToTransformString(nodeMatrix));
             // TODO: store nodeMatrix metrics?
         }
     },
@@ -933,7 +947,8 @@ export const CellView = View.extend({
     },
 
     getEventTarget: function(evt, opt = {}) {
-        const { target, type, clientX = 0, clientY = 0 } = evt;
+        const { type, clientX = 0, clientY = 0 } = evt;
+        const target = getEventTargetInRootOf(this.el, evt);
         if (
             // Explicitly defined `fromPoint` option
             opt.fromPoint ||
@@ -943,7 +958,7 @@ export const CellView = View.extend({
             // Pointermove/Pointerup event with the pointer captured
             ('pointerId' in evt && target.hasPointerCapture(evt.pointerId))
         ) {
-            return document.elementFromPoint(clientX, clientY);
+            return elementFromPoint(this.el, clientX, clientY);
         }
 
         return target;
