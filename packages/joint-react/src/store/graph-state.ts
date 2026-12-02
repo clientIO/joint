@@ -87,13 +87,14 @@ interface GraphStateStore {
 
 interface Subscription {
   readonly listener: () => void;
+  readonly notify: () => void;
   readonly unsubscribers: Map<Source, () => void>;
 }
 
-const collectionIds = new WeakMap<
+type CollectionIdsCache = WeakMap<
   mvc.Collection<dia.Cell>,
   { readonly models: readonly dia.Cell[]; readonly ids: readonly CellId[] }
->();
+>;
 
 /**
  * The ids of a collection's cells, the same array for as long as the
@@ -101,13 +102,19 @@ const collectionIds = new WeakMap<
  * another of the same id must invalidate its cached record too.
  * O(members) per call, nothing allocated while unchanged.
  * @param collection - The collection to read.
+ * @param collectionIds - The current reader's cached collection ids.
  */
-function getCollectionIds(collection: mvc.Collection<dia.Cell>): readonly CellId[] {
+function getCollectionIds(
+  collection: mvc.Collection<dia.Cell>,
+  collectionIds: CollectionIdsCache
+): readonly CellId[] {
   const { models } = collection;
   const known = collectionIds.get(collection);
   if (known?.models.length === models.length) {
     let isSame = true;
-    for (const [index, model] of models.entries()) {
+    // eslint-disable-next-line unicorn/no-for-loop -- @perf indexed loop avoids entries() iterator + tuple allocations
+    for (let index = 0; index < models.length; index += 1) {
+      const model = models[index];
       if (model !== known.models[index] || model.id !== known.ids[index]) {
         isSame = false;
         break;
@@ -121,8 +128,8 @@ function getCollectionIds(collection: mvc.Collection<dia.Cell>): readonly CellId
 }
 
 /**
- * The record of a collection member the graph does not hold (a `ui.Clipboard`
- * clone, for example), one per cell so repeated reads share a reference.
+ * The record of a collection member the graph does not hold (for example,
+ * detached cell clones), one per cell so repeated reads share a reference.
  * @param collection - The collection the cell is a member of.
  * @param id - The id of the cell.
  * @param detachedRecords - The current reader's detached model snapshots.
@@ -163,9 +170,11 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
   // shape; the `Cell` generic is how the caller declares that shape.
   const cells = store.graphProjection.cells as ReadonlyContainer<Computed<Cell>>;
   const { measurement } = store;
-  // Cache detached snapshots for this hook's lifetime only. A later hook must
-  // read the model's current attributes even when it reuses the collection.
-  const detachedRecords = new WeakMap<dia.Cell, AnyCellRecord>();
+  // Cache detached snapshots and collection ids for this hook's lifetime only.
+  // A later hook must read current model attributes, and unmounting releases
+  // references to removed collection models.
+  let detachedRecords = new WeakMap<dia.Cell, AnyCellRecord>();
+  let collectionIds: CollectionIdsCache = new WeakMap();
   // What the last selector run read, with the value it saw.
   const seen = new Map<Source, unknown>();
   let subscription: Subscription | undefined;
@@ -173,33 +182,42 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
   // returns, so a selector that throws leaves nothing to trust.
   let lastSelector: GraphStateSelector<Cell, Selected> | undefined;
   let lastEquality: SelectedEqual<Selected> | undefined;
-  let selected: { readonly value: Selected } | undefined;
+  let hasSelected = false;
+  let selectedValue: Selected = undefined as Selected;
   // True only while a selector runs: the state is not to be read at any other time.
   let isSelecting = false;
+  // Active subscription map during a steady-state selector run, so `see()` can
+  // verify in O(1) whether the read sources still match the existing subscription.
+  let activeUnsubscribers: ReadonlyMap<Source, () => void> | undefined;
+  let hasNewSource = false;
   // True while the subscription listens to exactly what `seen` holds. Then a
-  // change cannot go unreported, and `isDirty` says whether one was: a read
-  // needs no scan of `seen`. Without it, k changed cells out of N watched ones
-  // cost k scans of N per commit.
+  // change cannot go unreported, and `dirtyState` says whether one was:
+  //   0 = clean, 1 = maybe dirty (newly subscribed source), 2 = confirmed dirty.
   let isListeningToSeen = false;
-  let isDirty = false;
+  let dirtyState: 0 | 1 | 2 = 0;
 
   const current = (source: Source): unknown => {
     if (source === ALL_CELLS) return cells.getSnapshot();
     if (source === SIZING_VERSION) return measurement.getSizingVersion();
-    if (typeof source === 'object') return getCollectionIds(source);
+    if (isCollection(source)) return getCollectionIds(source, collectionIds);
     return cells.get(source);
   };
 
   const subscribeTo = (source: Source, notify: () => void): (() => void) => {
     // Compares its own source only: once a selector run has seen the new
-    // values, the rest of the notifications of the same commit find no change.
+    // values, the rest of the notifications of the same commit find no change
+    // and skip redundant downstream notifications.
     const listener = () => {
-      if (!Object.is(current(source), seen.get(source))) isDirty = true;
+      if (!Object.is(current(source), seen.get(source))) {
+        dirtyState = 2;
+      } else if (isListeningToSeen && dirtyState === 0) {
+        return;
+      }
       notify();
     };
     if (source === ALL_CELLS) return cells.subscribe(listener);
     if (source === SIZING_VERSION) return measurement.subscribe(listener);
-    if (typeof source === 'object') {
+    if (isCollection(source)) {
       const controller = new mvc.Listener();
       controller.listenTo(source, COLLECTION_EVENTS, listener);
       return () => controller.stopListening();
@@ -208,11 +226,12 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
   };
 
   const hasChanged = (): boolean => {
-    if (isListeningToSeen && !isDirty) return false;
+    if (isListeningToSeen && dirtyState === 0) return false;
+    if (dirtyState === 2) return true;
     for (const [source, value] of seen) {
       if (!Object.is(current(source), value)) return true;
     }
-    isDirty = false;
+    dirtyState = 0;
     return false;
   };
 
@@ -227,15 +246,21 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
       if (unsubscribers.has(source)) continue;
       unsubscribers.set(source, subscribeTo(source, listener));
       // It may have changed between being read and being listened to.
-      isDirty = true;
+      if (dirtyState === 0) dirtyState = 1;
     }
     isListeningToSeen = true;
   };
 
   /** Records what a selector read. Outside of a selector run nothing would follow it. */
   const see = (source: Source, value: unknown): void => {
-    if (isSelecting) seen.set(source, value);
-    else warnGraphStateReadOutsideSelector();
+    if (isSelecting) {
+      seen.set(source, value);
+      if (activeUnsubscribers && !activeUnsubscribers.has(source)) {
+        hasNewSource = true;
+      }
+    } else {
+      warnGraphStateReadOutsideSelector();
+    }
   };
 
   const getCell = (id: CellId): Computed<Cell> | undefined => {
@@ -261,7 +286,7 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
       let ids: readonly CellId[];
       if (isCollection(target)) {
         collection = target;
-        ids = getCollectionIds(target);
+        ids = getCollectionIds(target, collectionIds);
         see(target, ids);
       } else {
         ids = target;
@@ -284,26 +309,45 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
     selector: GraphStateSelector<Cell, Selected>,
     isEqual: SelectedEqual<Selected> = arrayAwareEqual
   ): Selected => {
-    if (selected && selector === lastSelector && isEqual === lastEquality && !hasChanged()) {
-      return selected.value;
+    if (hasSelected && selector === lastSelector && isEqual === lastEquality && !hasChanged()) {
+      return selectedValue;
     }
+    const trackedUnsubscribers =
+      isListeningToSeen && subscription ? subscription.unsubscribers : undefined;
     lastSelector = undefined;
     lastEquality = undefined;
     isListeningToSeen = false;
     seen.clear();
-    // Stays set if the selector throws: a read outside of a selector then goes
-    // unreported until the next run, which is all that is lost.
+    hasNewSource = false;
+    activeUnsubscribers = trackedUnsubscribers;
     isSelecting = true;
-    const next = selector(state);
-    isSelecting = false;
+    let next: Selected;
+    try {
+      next = selector(state);
+    } finally {
+      isSelecting = false;
+      activeUnsubscribers = undefined;
+    }
+    const matchesExistingSubscription =
+      trackedUnsubscribers !== undefined &&
+      !hasNewSource &&
+      seen.size === trackedUnsubscribers.size;
+    if (hasSelected) {
+      if (isEqual(selectedValue, next)) {
+        lastSelector = selector;
+        lastEquality = isEqual;
+        dirtyState = 0;
+        isListeningToSeen = matchesExistingSubscription;
+        return selectedValue;
+      }
+      warnUnstableSelector(hookName, selectedValue, next, isEqual !== arrayAwareEqual);
+    }
+    hasSelected = true;
+    selectedValue = next;
     lastSelector = selector;
     lastEquality = isEqual;
-    isDirty = false;
-    if (selected) {
-      if (isEqual(selected.value, next)) return selected.value;
-      warnUnstableSelector(hookName, selected.value, next, isEqual !== arrayAwareEqual);
-    }
-    selected = { value: next };
+    dirtyState = 0;
+    isListeningToSeen = matchesExistingSubscription;
     return next;
   };
 
@@ -337,6 +381,28 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
       return value;
     },
     /**
+     * Notifies the active subscriber immediately, used when {@link sync}
+     * observes a change that landed between render and commit.
+     */
+    notify(): void {
+      subscription?.notify();
+    },
+    /**
+     * Clears cached selection, seen sources, and detached/collection caches so
+     * a restarted watch begins from a clean state.
+     */
+    reset(): void {
+      hasSelected = false;
+      selectedValue = undefined as Selected;
+      lastSelector = undefined;
+      lastEquality = undefined;
+      isListeningToSeen = false;
+      dirtyState = 0;
+      seen.clear();
+      detachedRecords = new WeakMap();
+      collectionIds = new WeakMap();
+    },
+    /**
      * Calls `listener` when something the selector read may have changed. The
      * listener is expected to read again with the selector in effect; the
      * subscription then moves to whatever that run read.
@@ -345,6 +411,7 @@ export function createGraphStateReader<Cell extends AnyCellRecord, Selected>(
      */
     subscribe(listener: () => void): () => void {
       const own: Subscription = {
+        notify: listener,
         listener: () => {
           listener();
           // The listener has read with the selector in effect: follow it. Not

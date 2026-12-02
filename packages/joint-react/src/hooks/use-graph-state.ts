@@ -79,9 +79,12 @@ export function useSelectGraphState<Cell extends AnyCellRecord, Selected>(
   // A committed selector may read other parts of the state than the one before
   // it. The subscription follows it here, never while rendering: a render that
   // React throws away must leave it where the committed one needs it. Declared
-  // after the store subscription, so on mount it runs once that is in place.
+  // after `useSyncExternalStore` in passive `useEffect`, so React's own
+  // `subscribeToStore` / `updateStoreInstance` have already updated the store
+  // snapshot before `reader.notify()` runs if a newly-read source changed.
   useEffect(() => {
-    reader.sync(selector, isEqual);
-  }, [reader, selector, isEqual]);
+    const next = reader.sync(selector, isEqual);
+    if (!Object.is(next, selected)) reader.notify();
+  }, [reader, selector, isEqual, selected]);
   return selected;
 }

@@ -54,8 +54,9 @@ export function isPositionEqual(a?: ElementPosition, b?: ElementPosition): boole
 function areArraysShallowEqual<T>(a: readonly T[], b: readonly T[]): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
-  for (const [index, value] of a.entries()) {
-    if (value !== b[index]) return false;
+  // eslint-disable-next-line unicorn/no-for-loop -- @perf indexed loop avoids entries() iterator + tuple allocations
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
   }
   return true;
 }

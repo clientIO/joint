@@ -382,4 +382,40 @@ describe('createGraphStateReader', () => {
       expect(listener).not.toHaveBeenCalled();
     });
   });
+
+  describe('error recovery', () => {
+    it('does not poison the cache when a custom equality throws', async () => {
+      const reader = createGraphStateReader<CellRecord, number>(store);
+      let shouldThrow = true;
+      const flakyEqual = (a: number, b: number) => {
+        if (shouldThrow) throw new Error('boom');
+        return a === b;
+      };
+
+      expect(reader.read(selectCount, flakyEqual)).toBe(2);
+      await commit(() => store.graph.addCell(element('c')));
+
+      expect(() => reader.read(selectCount, flakyEqual)).toThrow('boom');
+      shouldThrow = false;
+      expect(reader.read(selectCount, flakyEqual)).toBe(3);
+    });
+
+    it('resets isSelecting when a selector throws so outside reads are not tracked', async () => {
+      const reader = createGraphStateReader<CellRecord, number>(store);
+      let captured: GraphState | undefined;
+      const captureAndThrow = (state: GraphState): number => {
+        captured = state;
+        throw new Error('selector failed');
+      };
+      expect(() => reader.read(captureAndThrow)).toThrow('selector failed');
+
+      // Reading outside of a selector after a throw must not add `'a'` to `seen`.
+      captured?.getCell('a');
+      const listener = jest.fn();
+      reader.subscribe(listener);
+      await commit(() => getElement('a').position(123, 0));
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+  });
 });

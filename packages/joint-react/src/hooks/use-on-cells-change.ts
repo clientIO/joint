@@ -2,7 +2,7 @@ import type { dia, mvc } from '@joint/core';
 import type { AnyCellRecord, CellId, CellRecord, Computed } from '../types/cell.types';
 import type { SelectedEqual } from '../store/graph-state';
 import type { AnyCellsSelector, CellsSelector, CellsTarget } from './use-cells.types';
-import { toTargetKey } from './use-cells.utils';
+import { useStableTarget } from './use-cells.utils';
 import { useCellsStateSelector } from './use-cells-state-selector';
 import { useWatchGraphState, type OnGraphStateChange } from './use-watch-graph-state';
 
@@ -130,12 +130,12 @@ export function useOnCellsChange<Selected>(
     OnCellsChange<Selected>,
     SelectedEqual<unknown> | undefined,
   ];
-  const targetKey = toTargetKey(target);
+  const stableTarget = useStableTarget(target);
   useWatchGraphState<AnyCellRecord, unknown>(
-    useCellsStateSelector(target, targetKey, selector),
+    useCellsStateSelector(stableTarget, selector),
     onChange as OnCellsChange<unknown>,
     isEqual,
-    targetKey,
+    stableTarget,
     'useOnCellsChange'
   );
 }

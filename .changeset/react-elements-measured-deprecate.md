@@ -2,4 +2,4 @@
 "@joint/react": minor
 ---
 
-useOnElementsMeasured - deprecate in favor of `useOnGraphStateChange()` with `selectGraphSizingVersion`
+useOnElementsMeasured - deprecate in favor of `useOnGraphStateChange()` + `selectGraphSizingVersion()`

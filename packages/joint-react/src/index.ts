@@ -161,7 +161,7 @@ export type { ElementsMeasuredParams, OnElementsMeasured } from './hooks/use-on-
  */
 export { useGraphState } from './hooks/use-graph-state';
 /** @group Types */
-export type { GraphState, GraphStateSelector } from './store/graph-state';
+export type { GraphState, GraphStateSelector, SelectedEqual } from './store/graph-state';
 
 /**
  * useOnGraphStateChange()

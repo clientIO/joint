@@ -321,10 +321,11 @@ export function createMeasurement(options: Options) {
     outstanding.clear();
     awaitingFirstReport.clear();
     hasUndeliveredChange = false;
-    if (version > 0) setVersion(0);
     // `reset` suppresses the per-cell `add` events, and the collection it
-    // carries holds only the default layer's cells.
+    // carries holds only the default layer's cells. Track them before notifying
+    // version subscribers so reentrant graph mutations cannot double-count them.
     for (const element of graph.getElements()) track(element);
+    if (version > 0) setVersion(0);
   });
   listener.listenTo(
     graph,

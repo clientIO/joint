@@ -48,11 +48,13 @@ export function useWatchGraphState<Cell extends AnyCellRecord, Selected>(
   const checkRef = useRef<() => void>(undefined);
 
   useLayoutEffect(() => {
+    // Start fresh when the watched target changes so the previous target's
+    // cached selection or detached snapshots cannot bleed into the new watch.
+    reader.reset();
     // Never called while rendering, so the subscription can follow each read.
     const read = () => reader.sync(selectorRef.current, isEqualRef.current);
     // `read` returns the last value while it is equal, so identity is the test.
     let previous = read();
-    onChangeRef.current(previous);
     const check = () => {
       // This may run inside the store's notification: an error, of the selector
       // or of the callback, must not keep the other subscribers of this change
@@ -68,7 +70,16 @@ export function useWatchGraphState<Cell extends AnyCellRecord, Selected>(
       }
     };
     checkRef.current = check;
+    // Subscribe before invoking the initial callback so synchronous store
+    // mutations made by the callback are observed.
     const unsubscribe = reader.subscribe(check);
+    try {
+      onChangeRef.current(previous);
+    } catch (error) {
+      checkRef.current = undefined;
+      unsubscribe();
+      throw error;
+    }
     return () => {
       checkRef.current = undefined;
       unsubscribe();

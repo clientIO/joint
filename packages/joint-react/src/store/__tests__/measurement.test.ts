@@ -821,4 +821,30 @@ describe('measurement — graph events', () => {
 
     expect(version()).toBe(1);
   });
+
+  it('does not double-count elements added reentrantly when reset drops version to 0', async () => {
+    const { graph, measurement, version, add } = setup();
+    add('a');
+    await flush();
+    expect(version()).toBe(1);
+
+    let added = false;
+    const unsubscribe = measurement.subscribe(() => {
+      if (!added && version() === 0) {
+        added = true;
+        graph.addCell(sized('reentrant'));
+      }
+    });
+
+    graph.resetCells([sized('b')]);
+    unsubscribe();
+    await flush();
+    expect(version()).toBeGreaterThan(0);
+
+    // Removing both elements must return version to 0 (proving elementCount was not inflated).
+    graph.getCell('b').remove();
+    graph.getCell('reentrant').remove();
+    await flush();
+    expect(version()).toBe(0);
+  });
 });

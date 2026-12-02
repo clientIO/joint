@@ -3,7 +3,7 @@ import type { AnyCellRecord, CellId, CellRecord, Computed } from '../types/cell.
 import type { SelectedEqual } from '../store/graph-state';
 import type { AnyCellsSelector, CellsSelector, CellsSource, CellsTarget } from './use-cells.types';
 import { useCellsStateSelector } from './use-cells-state-selector';
-import { toTargetKey } from './use-cells.utils';
+import { useStableTarget } from './use-cells.utils';
 import { useSelectGraphState } from './use-graph-state';
 
 export type { SelectedEqual } from '../store/graph-state';
@@ -24,7 +24,7 @@ type CellsArguments<Cell extends AnyCellRecord, Selected> = [
 /**
  * Subscribe to a collection's cells. Tracks collection membership
  * (`add`/`remove`/`reset`) and reads cell records from the GraphProvider's
- * container. Cells not in the graph (e.g. `ui.Clipboard` clones) fall back to
+ * container. Cells not in the graph (e.g. detached cell clones) fall back to
  * the collection's own `dia.Cell` instances, converted to records on demand.
  * @title Subscribe to a collection
  * @template Cell - input cell record shape (defaults to CellRecord); reads resolve to its Computed form
@@ -185,10 +185,7 @@ export function useCells<
     | SelectedEqual<Selected | CellsSource<Cell>>
     | undefined;
 
-  const select = useCellsStateSelector(
-    target,
-    toTargetKey(target),
-    hasSelector ? selector : undefined
-  );
+  const stableTarget = useStableTarget(target);
+  const select = useCellsStateSelector(stableTarget, hasSelector ? selector : undefined);
   return useSelectGraphState('useCells', select, isEqual);
 }

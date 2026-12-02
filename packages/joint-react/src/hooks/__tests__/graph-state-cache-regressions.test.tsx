@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, type ReactNode } from 'react';
 import { act, renderHook } from '@testing-library/react';
 import { dia, mvc } from '@joint/core';
 import { GraphProvider } from '../../components/graph/graph-provider';
@@ -8,6 +8,7 @@ import type { GraphState, SelectedEqual } from '../../store/graph-state';
 import { useGraphState } from '../use-graph-state';
 import { useOnGraphStateChange } from '../use-on-graph-state-change';
 import { useOnCellsChange } from '../use-on-cells-change';
+import { useCells } from '../use-cells';
 import { useGraphStore } from '../use-graph-store';
 
 const element = (id: string): ElementRecord => ({
@@ -129,4 +130,85 @@ it('a fresh hook reads current detached model attributes after an earlier hook u
   const second = renderHook(() => useGraphState(selectDetachedX), { wrapper });
 
   expect(second.result.current).toBe(80);
+});
+
+it('useCells picks up a mutation to the newly selected target during the switch commit', async () => {
+  const collectionA = new mvc.Collection<dia.Cell>([new dia.Element(element('a'))]);
+  const collectionB = new mvc.Collection<dia.Cell>([new dia.Element(element('b'))]);
+
+  const { result, rerender } = renderHook(
+    ({ target, mutateOnSwitch }: { readonly target: mvc.Collection<dia.Cell>; readonly mutateOnSwitch: boolean }) => {
+      // Simulate an earlier sibling/child layout effect mutating the newly-watched target
+      // before the hook's own sync effect runs.
+      useLayoutEffect(() => {
+        if (mutateOnSwitch) {
+          collectionB.add(new dia.Element(element('c')));
+        }
+      }, [mutateOnSwitch]);
+      return useCells(target, (cells) => cells.map((cell) => cell.id));
+    },
+    { wrapper, initialProps: { target: collectionA, mutateOnSwitch: false } }
+  );
+
+  expect(result.current).toEqual(['a']);
+
+  await act(async () => {
+    rerender({ target: collectionB, mutateOnSwitch: true });
+  });
+
+  expect(result.current).toEqual(['b', 'c']);
+});
+
+const equalByX: SelectedEqual<{ readonly id: string | number; readonly x: number } | undefined> = (
+  a,
+  b
+) => a?.x === b?.x;
+
+it('useOnCellsChange resets cached selection when the watched id changes', () => {
+  const onChange = jest.fn();
+
+  const { rerender } = renderHook(
+    ({ id }: { readonly id: string }) => {
+      useOnCellsChange(
+        id,
+        (cell) => (cell ? { id: cell.id, x: cell.position?.x ?? 0 } : undefined),
+        onChange,
+        equalByX
+      );
+    },
+    { wrapper, initialProps: { id: 'a' } }
+  );
+
+  expect(onChange).toHaveBeenLastCalledWith({ id: 'a', x: 0 });
+  onChange.mockClear();
+
+  rerender({ id: 'b' });
+
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledWith({ id: 'b', x: 0 });
+});
+
+it('useOnCellsChange observes synchronous collection mutations made during its initial callback', () => {
+  const collection = new mvc.Collection<dia.Cell>();
+  const seen: number[] = [];
+
+  renderHook(
+    () => {
+      useOnCellsChange(
+        collection,
+        (cells) => cells.length,
+        (count) => {
+          seen.push(count);
+          if (count === 0) {
+            collection.add(new dia.Element(element('sync-added')));
+          }
+        }
+      );
+    },
+    { wrapper }
+  );
+
+  // Under StrictMode the mount effect runs twice; the first mount observes both
+  // the initial 0 and the synchronous 0 -> 1 transition before remounting at 1.
+  expect(seen.slice(0, 2)).toEqual([0, 1]);
 });

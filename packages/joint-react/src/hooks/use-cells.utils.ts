@@ -1,15 +1,44 @@
+import { useState } from 'react';
 import type { CellsTarget } from './use-cells.types';
 
 /**
- * A stable stand-in for a target in a dependency list: ids passed inline are a
- * new array on every render. Serialised rather than joined, so that `[1]`
- * and `['1']` stay apart. Both arrays and scalar strings are tagged, so a
- * literal id containing serialized ids or either prefix cannot alias an array.
- * @param target - The target of a cells hook.
- * @returns A tagged key for string/array targets, otherwise the target itself.
+ * Returns `previous` when `next` represents the same target (including
+ * shallow-equal readonly id arrays), otherwise `next`.
+ *
+ * Uses `Object.is` per element so `[1]` and `['1']` stay distinct, and scalar
+ * strings can never alias array targets. O(1) with zero allocations for
+ * scalars, collections, nullish values, and memoized arrays.
+ * @param previous - Previously retained target.
+ * @param next - Incoming target for the current render.
+ * @returns Stable target reference.
  * @internal
  */
-export function toTargetKey(target: CellsTarget): unknown {
-  if (Array.isArray(target)) return `ids:${JSON.stringify(target)}`;
-  return typeof target === 'string' ? `id:${target}` : target;
+function stabilizeTarget(previous: CellsTarget, next: CellsTarget): CellsTarget {
+  if (Object.is(previous, next)) return previous;
+  if (Array.isArray(previous) && Array.isArray(next) && previous.length === next.length) {
+    // @perf indexed loop avoids entries() iterator + tuple allocations
+    for (let index = 0; index < next.length; index += 1) {
+      const previousItem = previous[index];
+      const nextItem = next[index];
+      if (previousItem !== nextItem && !Object.is(previousItem, nextItem)) return next;
+    }
+    return previous;
+  }
+  return next;
+}
+
+/**
+ * Keeps a cells hook's target reference-stable across renders when an inline
+ * ids array has the same elements, without serializing or allocating strings.
+ * @param target - The target of a cells hook.
+ * @returns A reference-stable target usable directly in hook dependency lists.
+ * @internal
+ */
+export function useStableTarget(target: CellsTarget): CellsTarget {
+  const [previous, setPrevious] = useState<CellsTarget>(() => target);
+  const stable = stabilizeTarget(previous, target);
+  if (!Object.is(stable, previous)) {
+    setPrevious(() => stable);
+  }
+  return stable;
 }
