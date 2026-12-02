@@ -1618,7 +1618,9 @@ export const Paper = View.extend({
         }
         priorityUpdates[cid] |= type;
         const viewUpdateFn = options.onViewUpdate;
-        if (typeof viewUpdateFn === 'function') viewUpdateFn.call(this, view, type, priority, opt || {}, this);
+        if (typeof viewUpdateFn === 'function' && !view[UPDATABLE_MARKER]) {
+            viewUpdateFn.call(this, view, type, priority, opt || {}, this);
+        }
     },
 
     dumpViewUpdate: function(view) {
@@ -1937,7 +1939,7 @@ export const Paper = View.extend({
         var postponeViewFn = options.onViewPostponed;
         if (typeof postponeViewFn !== 'function') postponeViewFn = null;
         var priorityIndexes = Object.keys(priorities); // convert priorities to a dense array
-        main: for (var i = 0, n = priorityIndexes.length; i < n; i++) {
+        main: for (var i = 0; i < priorityIndexes.length; i++) {
             var priority = +priorityIndexes[i];
             var priorityUpdates = priorities[priority];
             for (var cid in priorityUpdates) {
@@ -1960,7 +1962,7 @@ export const Paper = View.extend({
                     }
                 }
                 var currentFlag = priorityUpdates[cid];
-                if ((currentFlag & this.FLAG_REMOVE) === 0) {
+                if ((currentFlag & this.FLAG_REMOVE) === 0 && !view[UPDATABLE_MARKER]) {
                     // We should never check a view for viewport if we are about to remove the view
                     const isMounted = !updates.unmountedList.has(cid);
                     if (!this._evalCellVisibility(view, isMounted, visibilityCb)) {
@@ -2010,6 +2012,8 @@ export const Paper = View.extend({
                 updateCount++;
                 delete priorityUpdates[cid];
             }
+            // The updated views can request updates with priorities that had none.
+            priorityIndexes = Object.keys(priorities);
         }
         return {
             priority: maxPriority,

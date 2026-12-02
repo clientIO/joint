@@ -116,10 +116,10 @@ function setupUpdating(jumpOverLinkView) {
             updater: {
                 [UPDATABLE_MARKER]: true,
                 cid: util.uniqueId('jumpover'),
-                DETACHABLE: false,
                 confirmUpdate() {
                     state.pending = false;
-                    updateJumpOver(paper);
+                    // A priority after the updater, so the paper redraws the links in the same batch.
+                    updateJumpOver(paper, UPDATER_PRIORITY + 1);
                     return 0;
                 }
             }
@@ -164,12 +164,12 @@ function setupUpdating(jumpOverLinkView) {
  * update of all registered links with jump over connector
  * @param {object} batchEvent optional object with info about batch
  */
-function updateJumpOver(paper) {
+function updateJumpOver(paper, priority) {
     const { updateList } = paperStates.get(paper);
     for (var i = 0; i < updateList.length; i++) {
         const linkView = updateList[i];
         const updateFlag = linkView.getFlag(linkView.constructor.Flags.CONNECTOR);
-        linkView.requestUpdate(updateFlag);
+        paper.requestViewUpdate(linkView, updateFlag, priority ?? linkView.UPDATE_PRIORITY);
     }
 }
 

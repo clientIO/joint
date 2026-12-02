@@ -659,25 +659,61 @@ QUnit.module('connectors', function(hooks) {
                 await waitForRender();
                 assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }], 'precondition: the jump at the initial crossing');
 
+                let renderCount = 0;
+                paper.on('render:done', () => renderCount++);
+
                 // the links change in a different order than in the graph
                 graph.startBatch('route');
                 b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
                 a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
                 graph.stopBatch('route');
                 await new Promise((resolve) => paper.once('render:done', resolve));
-                assert.deepEqual(getJumpCenters(b), [], 'no jumps until the routes of all links are rendered');
-                await waitForRender();
-
                 assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                await waitForUpdates();
+                assert.equal(renderCount, 1, 'the links are rendered in one update');
 
                 // The jumps are redrawn after every batch, without mounting anything.
-                const mountedCount = paper.getMountedViews().length;
                 graph.startBatch('route');
                 a.vertices([]);
                 graph.stopBatch('route');
                 await waitForRender();
-                assert.equal(paper.getMountedViews().length, mountedCount, 'nothing is mounted for another batch');
                 assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }]);
+                assert.deepEqual(paper.getMountedViews(), [paper.getCellView(a), paper.getCellView(b)], 'only the link views are mounted');
+            });
+
+            QUnit.test('updateViews() of a frozen paper draws the jumps', async function(assert) {
+                createPaper();
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                paper.freeze();
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                paper.updateViews();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                assert.notOk(paper.hasScheduledUpdates(), 'no updates are left');
+            });
+
+            QUnit.test('onViewUpdate() is called for views only', async function(assert) {
+                const updatedViews = [];
+                createPaper({ onViewUpdate: (view) => updatedViews.push(view) });
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                graph.startBatch('route');
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await waitForRender();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                assert.ok(updatedViews.every((view) => view instanceof joint.mvc.View));
             });
 
             QUnit.test('the jumps are drawn after a reset that drops the scheduled update', async function(assert) {
