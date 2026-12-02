@@ -598,5 +598,222 @@ QUnit.module('connectors', function(hooks) {
                 intersectionSpy.restore();
             }
         });
+
+        QUnit.module('async paper', function(hooks) {
+
+            let paper;
+            let graph;
+
+            function createPaper(options = {}) {
+                const paperEl = document.createElement('div');
+                fixtures.getElement().appendChild(paperEl);
+                graph = new joint.dia.Graph({}, { cellNamespace: joint.shapes });
+                paper = new joint.dia.Paper({
+                    el: paperEl,
+                    model: graph,
+                    cellViewNamespace: joint.shapes,
+                    async: true,
+                    defaultConnector: { name: 'jumpover', args: { size: JUMP_SIZE }},
+                    ...options
+                });
+            }
+
+            // Wait until all the updates of the paper are rendered.
+            async function waitForRender() {
+                do {
+                    await new Promise((resolve) => paper.once('render:done', resolve));
+                } while (paper.hasScheduledUpdates());
+            }
+
+            // Wait until the paper has no updates scheduled (also when it renders silently).
+            async function waitForUpdates() {
+                do {
+                    await new Promise((resolve) => requestAnimationFrame(resolve));
+                } while (paper.hasScheduledUpdates());
+            }
+
+            function getJumpCenters(link) {
+                const path = paper.findViewByModel(link).getConnection();
+                const jumps = [];
+                path.segments.forEach((segment, index) => {
+                    // a jump is drawn as two curves, its center is between their ends
+                    if (segment.type !== 'C' || path.segments[index - 1].type === 'C') return;
+                    const start = path.segments[index - 1].end;
+                    const end = path.segments[index + 1].end;
+                    jumps.push(new joint.g.Line(start, end).midpoint().round().toJSON());
+                });
+                return jumps;
+            }
+
+            hooks.afterEach(function() {
+                paper.remove();
+                paper = null;
+                graph = null;
+            });
+
+            QUnit.test('jumps are drawn at the crossings of the links changed in a batch', async function(assert) {
+                createPaper();
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }], 'precondition: the jump at the initial crossing');
+
+                let renderCount = 0;
+                paper.on('render:done', () => renderCount++);
+
+                // the links change in a different order than in the graph
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await new Promise((resolve) => paper.once('render:done', resolve));
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                await waitForUpdates();
+                assert.equal(renderCount, 1, 'the links are rendered in one update');
+
+                // The jumps are redrawn after every batch, without mounting anything.
+                graph.startBatch('route');
+                a.vertices([]);
+                graph.stopBatch('route');
+                await waitForRender();
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }]);
+                assert.deepEqual(paper.getMountedViews(), [paper.getCellView(a), paper.getCellView(b)], 'only the link views are mounted');
+            });
+
+            QUnit.test('updateViews() of a frozen paper draws the jumps', async function(assert) {
+                createPaper();
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                paper.freeze();
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                paper.updateViews();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                assert.notOk(paper.hasScheduledUpdates(), 'no updates are left');
+            });
+
+            QUnit.test('onViewUpdate() is called for views only', async function(assert) {
+                const updatedViews = [];
+                createPaper({ onViewUpdate: (view) => updatedViews.push(view) });
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                graph.startBatch('route');
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await waitForRender();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                assert.ok(updatedViews.every((view) => view instanceof joint.mvc.View));
+            });
+
+            QUnit.test('the jumps are drawn after a reset that drops the scheduled update', async function(assert) {
+                createPaper();
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                graph.stopBatch('route');
+                // Before the paper updates the links.
+                graph.resetCells([a.clone(), b.clone()]);
+                await waitForUpdates();
+
+                const [, newB] = graph.getLinks();
+                assert.deepEqual(getJumpCenters(newB), [{ x: 200, y: 100 }]);
+            });
+
+            QUnit.test('no views are created for the links that are not visible', async function(assert) {
+                createPaper({
+                    viewManagement: { lazyInitialize: true },
+                    cellVisibility: (cell) => !cell.get('hidden')
+                });
+                const hiddenLinks = Array.from({ length: 5 }, (_, i) => new joint.shapes.standard.Link({
+                    source: { x: 0, y: 10 * i },
+                    target: { x: 400, y: 10 * i },
+                    hidden: true
+                }));
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([...hiddenLinks, a, b]);
+                await waitForRender();
+
+                graph.startBatch('route');
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await waitForRender();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+                assert.ok(hiddenLinks.every((link) => paper.getCellView(link) === null), 'the hidden links have no views');
+            });
+
+            QUnit.test('a frozen paper draws the jumps once it is unfrozen', async function(assert) {
+                createPaper();
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+
+                paper.freeze();
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }], 'nothing is drawn while the paper is frozen');
+
+                paper.unfreeze();
+                await waitForUpdates();
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+            });
+
+            QUnit.test('the jumps are drawn when the paper renders silently', async function(assert) {
+                createPaper({ frozen: true });
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                paper.unfreeze({ silent: true });
+                await waitForUpdates();
+
+                graph.startBatch('route');
+                b.vertices([{ x: 200, y: 50 }, { x: 200, y: 350 }]);
+                a.vertices([{ x: 50, y: 200 }, { x: 350, y: 200 }]);
+                graph.stopBatch('route');
+                await waitForUpdates();
+
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 200 }]);
+            });
+
+            QUnit.test('the jumps are redrawn after a batch that only hides a link', async function(assert) {
+                createPaper({
+                    viewManagement: { disposeHidden: true },
+                    cellVisibility: (cell) => !cell.get('hidden')
+                });
+                const a = new joint.shapes.standard.Link({ source: { x: 0, y: 100 }, target: { x: 400, y: 100 }});
+                const b = new joint.shapes.standard.Link({ source: { x: 200, y: 0 }, target: { x: 200, y: 400 }});
+                graph.addCells([a, b]);
+                await waitForRender();
+                assert.deepEqual(getJumpCenters(b), [{ x: 200, y: 100 }], 'precondition: the jump over the visible link');
+
+                graph.startBatch('hide');
+                a.set('hidden', true);
+                a.vertices([{ x: 50, y: 100 }]);
+                graph.stopBatch('hide');
+                await waitForUpdates();
+
+                assert.deepEqual(getJumpCenters(b), []);
+            });
+        });
     });
 });

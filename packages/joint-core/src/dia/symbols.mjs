@@ -22,6 +22,9 @@ export const LAYER_VIEW_MARKER = Symbol('joint.layerViewMarker');
 // dia.GraphLayerView
 export const GRAPH_LAYER_VIEW_MARKER = Symbol('joint.graphLayerViewMarker');
 
+// An object that is not a view, updated by a paper (`requestViewUpdate()`)
+export const UPDATABLE_MARKER = Symbol('joint.updatableMarker');
+
 export const isMarkedConstructor = function(Ctor, marker) {
     return typeof Ctor === 'function' && Boolean(Ctor.prototype?.[marker]);
 };
