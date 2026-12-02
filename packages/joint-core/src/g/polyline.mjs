@@ -1,8 +1,18 @@
 import { Rect } from './rect.mjs';
 import { Point } from './point.mjs';
 import { Line } from './line.mjs';
+import { intersection } from './line.intersection.mjs';
+import { ensurePoint } from './point.ensure.mjs';
+import { containsPoint } from './polyline.containsPoint.mjs';
 import { types } from './types.mjs';
+import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
 import { clonePoints, parsePoints, convexHull } from './points.mjs';
+
+const {
+    min,
+    max,
+    sqrt
+} = Math;
 
 
 export const Polyline = function(points) {
@@ -13,6 +23,11 @@ export const Polyline = function(points) {
 
     if (typeof points === 'string') {
         return new Polyline.parse(points);
+    }
+
+    if (points && (points.type === types.Polyline || points.type === types.Polygon)) {
+        // a copy of the points of the polyline (polygon)
+        points = points.points;
     }
 
     this.points = (Array.isArray(points) ? points.map(Point) : []);
@@ -80,19 +95,41 @@ Polyline.prototype = {
         if (numPoints === 0) return 0; // if points array is empty
         if (numPoints === 1) return 0; // if there is only one point
 
-        var cpLength;
-        var minSqrDistance = Infinity;
-        var length = 0;
-        var n = numPoints - 1;
-        for (var i = 0; i < n; i++) {
+        const point = ensurePoint(p);
+        const pointX = point.x;
+        const pointY = point.y;
 
-            var line = new Line(points[i], points[i + 1]);
-            var lineLength = line.length();
+        let cpLength;
+        let minSqrDistance = Infinity;
+        let length = 0;
+        const n = numPoints - 1;
+        for (let i = 0; i < n; i++) {
 
-            var cpNormalizedLength = line.closestPointNormalizedLength(p);
-            var cp = line.pointAt(cpNormalizedLength);
+            const { x: startX, y: startY } = points[i];
+            const { x: endX, y: endY } = points[i + 1];
+            const lineSqrLength = ((startX - endX) * (startX - endX)) + ((startY - endY) * (startY - endY));
+            const lineLength = sqrt(lineSqrLength);
 
-            var sqrDistance = cp.squaredDistance(p);
+            // the normalized length of the closest point on the segment
+            const product = ((endX - startX) * (pointX - startX)) + ((endY - startY) * (pointY - startY));
+            let cpNormalizedLength = min(1, max(0, product / lineSqrLength));
+            // `NaN` if the segment has zero length
+            if (cpNormalizedLength !== cpNormalizedLength) cpNormalizedLength = 0;
+
+            // the closest point on the segment
+            let cpX, cpY;
+            if (cpNormalizedLength <= 0) {
+                cpX = startX;
+                cpY = startY;
+            } else if (cpNormalizedLength >= 1) {
+                cpX = endX;
+                cpY = endY;
+            } else {
+                cpX = (1 - cpNormalizedLength) * startX + cpNormalizedLength * endX;
+                cpY = (1 - cpNormalizedLength) * startY + cpNormalizedLength * endY;
+            }
+
+            const sqrDistance = ((cpX - pointX) * (cpX - pointX)) + ((cpY - pointY) * (cpY - pointY));
             if (sqrDistance < minSqrDistance) {
                 minSqrDistance = sqrDistance;
                 cpLength = length + (cpNormalizedLength * lineLength);
@@ -128,57 +165,7 @@ Polyline.prototype = {
     // Closes open polylines (always imagines a final closing segment).
     containsPoint: function(p) {
 
-        var points = this.points;
-        var numPoints = points.length;
-        if (numPoints === 0) return false; // shortcut (this polyline has no points)
-
-        var x = p.x;
-        var y = p.y;
-
-        // initialize a final closing segment by creating one from last-first points on polyline
-        var startIndex = numPoints - 1; // start of current polyline segment
-        var endIndex = 0; // end of current polyline segment
-        var numIntersections = 0;
-        var segment = new Line();
-        var ray = new Line();
-        var rayEnd = new Point();
-        for (; endIndex < numPoints; endIndex++) {
-            var start = points[startIndex];
-            var end = points[endIndex];
-            if (p.equals(start)) return true; // shortcut (`p` is a point on polyline)
-            // current polyline segment
-            segment.start = start;
-            segment.end = end;
-            if (segment.containsPoint(p)) return true; // shortcut (`p` lies on a polyline segment)
-
-            // do we have an intersection?
-            if (((y <= start.y) && (y > end.y)) || ((y > start.y) && (y <= end.y))) {
-                // this conditional branch IS NOT entered when `segment` is collinear/coincident with `ray`
-                // (when `y === start.y === end.y`)
-                // this conditional branch IS entered when `segment` touches `ray` at only one point
-                // (e.g. when `y === start.y !== end.y`)
-                // since this branch is entered again for the following segment, the two touches cancel out
-
-                var xDifference = (((start.x - x) > (end.x - x)) ? (start.x - x) : (end.x - x));
-                if (xDifference >= 0) {
-                    // segment lies at least partially to the right of `p`
-                    rayEnd.x = x + xDifference;
-                    rayEnd.y = y; // right
-                    ray.start = p;
-                    ray.end = rayEnd;
-                    if (segment.intersect(ray)) {
-                        // an intersection was detected to the right of `p`
-                        numIntersections++;
-                    }
-                } // else: `segment` lies completely to the left of `p` (i.e. no intersection to the right)
-            }
-
-            // move to check the next polyline segment
-            startIndex = endIndex;
-        }
-
-        // returns `true` for odd numbers of intersections (even-odd algorithm)
-        return ((numIntersections % 2) === 1);
+        return containsPoint(this.points, p.x, p.y);
     },
 
     close: function() {
@@ -223,15 +210,14 @@ Polyline.prototype = {
     },
 
     intersectionWithLine: function(l) {
-        var line = new Line(l);
-        var intersections = [];
-        var points = this.lengthPoints();
-        var l2 = new Line();
-        for (var i = 0, n = points.length - 1; i < n; i++) {
-            l2.start = points[i];
-            l2.end = points[i + 1];
-            var int = line.intersectionWithLine(l2);
-            if (int) intersections.push(int[0]);
+        const { start, end } = l;
+        const intersections = [];
+        const points = this.lengthPoints();
+        for (let i = 0, n = points.length - 1; i < n; i++) {
+            const p1 = points[i];
+            const p2 = points[i + 1];
+            const point = intersection(start.x, start.y, end.x, end.y, p1.x, p1.y, p2.x, p2.y);
+            if (point) intersections.push(point);
         }
         return (intersections.length > 0) ? intersections : null;
     },
@@ -306,11 +292,10 @@ Polyline.prototype = {
 
             var a = points[index];
             var b = points[index + 1];
-            var line = new Line(a, b);
             var d = a.distance(b);
 
             if (length <= (l + d)) {
-                return line.pointAtLength((fromStart ? 1 : -1) * (length - l));
+                return new Line(a, b).pointAtLength((fromStart ? 1 : -1) * (length - l));
             }
 
             l += d;
@@ -335,11 +320,12 @@ Polyline.prototype = {
 
     scale: function(sx, sy, origin) {
 
-        var points = this.points;
-        var numPoints = points.length;
+        const points = this.points;
+        const numPoints = points.length;
+        const originPoint = origin ? ensurePoint(origin) : origin;
 
-        for (var i = 0; i < numPoints; i++) {
-            points[i].scale(sx, sy, origin);
+        for (let i = 0; i < numPoints; i++) {
+            points[i].scale(sx, sy, originPoint);
         }
 
         return this;
@@ -456,6 +442,17 @@ Polyline.prototype = {
     toString: function() {
 
         return this.points + '';
+    },
+
+    transform: function(matrix) {
+
+        const plainMatrix = toPlainMatrix(matrix);
+        const points = this.points;
+        for (let i = 0, n = points.length; i < n; i++) {
+            transformPoint(points[i], plainMatrix);
+        }
+
+        return this;
     },
 
     translate: function(tx, ty) {

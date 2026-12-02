@@ -55,6 +55,7 @@ import * as anchors from '../anchors/index.mjs';
 import $ from '../mvc/Dom/index.mjs';
 import { PaperTouchGestures, isCancelEvent } from './PaperTouchGestures.mjs';
 import { GridLayerView } from './GridLayerView.mjs';
+import { getEventTargetInRootOf } from './event-target.mjs';
 
 const paperLayers = {
     GRID: 'grid',
@@ -325,6 +326,10 @@ export const Paper = View.extend({
         height: 600,
         gridSize: 1,
         // Whether or not to draw the grid lines on the paper's DOM element.
+        // Whether to inject `stylesheet` into the paper's SVG. Turn off when a
+        // Content Security Policy forbids inline styles - see `stylesheet`.
+        injectScalableGroupStylesheet: true,
+
         // e.g drawGrid: true, drawGrid: { color: 'red', thickness: 2 }
         drawGrid: false,
         // If not set, the size of the visual grid is the same as the `gridSize`.
@@ -806,7 +811,16 @@ export const Paper = View.extend({
     * @description When a new layer is added to the graph, we create a new layer view
     **/
     onGraphLayerAdd: function(layer, _, opt) {
-        if (this.hasLayerView(layer.id)) return;
+        if (this.hasLayerView(layer.id)) {
+            const existingLayerView = this.getLayerView(layer.id);
+            // Keep the view of this layer, or of a paper layer with the same id.
+            if (existingLayerView.model === layer || !existingLayerView[GRAPH_LAYER_VIEW_MARKER]) return;
+            // The view of a removed layer with the same id is still waiting
+            // for its removal (see `onGraphLayerRemove()`). Remove it now, so that
+            // the new layer gets a view of its own. Its pending update is skipped
+            // once the view is removed.
+            this._removeLayerView(existingLayerView);
+        }
 
         const layerView = this.createLayerView({
             id: layer.id,
@@ -1298,7 +1312,9 @@ export const Paper = View.extend({
 
         V.ensureId(svg);
 
-        this.addStylesheet(stylesheet);
+        if (options.injectScalableGroupStylesheet) {
+            this.addStylesheet(stylesheet);
+        }
 
         if (options.background) {
             this.drawBackground(options.background);
@@ -2104,7 +2120,11 @@ export const Paper = View.extend({
         const mountedList = updates.mountedList;
         for (var i = 0, n = Math.min(mountedList.length, batchSize); i < n; i++) {
             const { key: cid } = mountedList.peekHead();
-            const view = viewsRegistry[cid];
+            // The mounted list holds the cells that passed the visibility check,
+            // including those still waiting for their first render. Such a cell
+            // has no view yet, only a placeholder: `checkUnmountedViews()` moved it
+            // here and scheduled the render (e.g. a later frame of an async paper).
+            const view = viewsRegistry[cid] || this._viewPlaceholders[cid];
             if (!view) {
                 // A view (not a cell view) has been removed from the paper.
                 // Remove it from the mounted list and continue.
@@ -3664,6 +3684,8 @@ export const Paper = View.extend({
 
         this.undelegateDocumentEvents();
 
+        const clickTarget = getEventTargetInRootOf(this.el, evt);
+
         var normalizedEvt = normalizeEvent(evt);
 
         var localPoint = this.snapToGrid(normalizedEvt.clientX, normalizedEvt.clientY);
@@ -3681,7 +3703,11 @@ export const Paper = View.extend({
 
         // A cancelled press (`touchcancel`, `pointercancel`) was never released: no click.
         if (!normalizedEvt.isPropagationStopped() && !isCancelEvent(normalizedEvt)) {
-            this.pointerclick(new $.Event(evt.originalEvent, { type: 'click', data: evt.data }));
+            this.pointerclick(new $.Event(evt.originalEvent, {
+                type: 'click',
+                data: evt.data,
+                target: clickTarget
+            }));
         }
 
         this.delegateEvents();
@@ -4211,7 +4237,8 @@ export const Paper = View.extend({
         if (!this.isDefined(filterId)) {
 
             var namespace = _filter;
-            var filterSVGString = namespace[name] && namespace[name](filter.args || {});
+            // Only the filters defined in the namespace, not the inherited methods (e.g. `toString`).
+            var filterSVGString = Object.prototype.hasOwnProperty.call(namespace, name) && namespace[name](filter.args || {});
             if (!filterSVGString) {
                 throw new Error('Non-existing filter ' + name);
             }

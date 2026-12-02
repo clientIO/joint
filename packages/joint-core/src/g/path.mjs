@@ -1,4 +1,4 @@
-// Accepts path data string, array of segments, array of Curves and/or Lines, or a Polyline.
+// Accepts path data string, array of segments, array of shapes, or a single shape.
 // Path created is not guaranteed to be a valid (serializable) path (might not start with an M).
 import { Polyline } from './polyline.mjs';
 import { Rect } from './rect.mjs';
@@ -7,6 +7,71 @@ import { Line } from './line.mjs';
 import { Curve } from './curve.mjs';
 import { types } from './types.mjs';
 import { extend } from './extend.mjs';
+import { intersection } from './line.intersection.mjs';
+import { containsPoint } from './polyline.containsPoint.mjs';
+import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
+import { KAPPA } from './geometry.helpers.mjs';
+
+const {
+    min,
+    max
+} = Math;
+
+function appendPolyline(path, polyline, isClosed) {
+    const { points } = polyline;
+    if (!points || points.length === 0) return; // a polyline with no points adds nothing
+    for (let i = 0, n = points.length; i < n; i++) {
+        path.appendSegment(Path.createSegment((i === 0) ? 'M' : 'L', points[i]));
+    }
+    if (isClosed) path.appendSegment(Path.createSegment('Z'));
+}
+
+function appendSegments(path, segments) {
+    for (let i = 0, n = segments.length; i < n; i++) {
+        path.appendSegment(segments[i]);
+    }
+}
+
+// Appends a shape as a subpath (subpaths) of its own.
+// Returns `false` if the object is not a shape that can be appended this way.
+function appendShape(path, shape) {
+    switch (shape && shape.type) {
+        case types.Polyline: {
+            appendPolyline(path, shape, false);
+            return true;
+        }
+        case types.Polygon: {
+            appendPolyline(path, shape, true);
+            return true;
+        }
+        case types.Rect: {
+            appendPolyline(path, { points: [shape.topLeft(), shape.topRight(), shape.bottomRight(), shape.bottomLeft()] }, true);
+            return true;
+        }
+        case types.Ellipse: {
+            const { x: cx, y: cy, a: rx, b: ry } = shape;
+            const cdx = rx * KAPPA;
+            const cdy = ry * KAPPA;
+            appendSegments(path, [
+                Path.createSegment('M', cx, cy - ry),
+                Path.createSegment('C', cx + cdx, cy - ry, cx + rx, cy - cdy, cx + rx, cy),
+                Path.createSegment('C', cx + rx, cy + cdy, cx + cdx, cy + ry, cx, cy + ry),
+                Path.createSegment('C', cx - cdx, cy + ry, cx - rx, cy + cdy, cx - rx, cy),
+                Path.createSegment('C', cx - rx, cy - cdy, cx - cdx, cy - ry, cx, cy - ry),
+                Path.createSegment('Z')
+            ]);
+            return true;
+        }
+        case types.Path: {
+            appendSegments(path, shape.clone().segments);
+            return true;
+        }
+        default: {
+            return false;
+        }
+    }
+}
+
 export const Path = function(arg) {
 
     if (!(this instanceof Path)) {
@@ -41,29 +106,33 @@ export const Path = function(arg) {
                 this.appendSegment(segment);
             }
 
-        } else { // create from an array of Curves and/or Lines
-            var previousObj = null;
+        } else { // create from an array of shapes
+            let previousEnd = null;
             for (i = 0; i < n; i++) {
 
-                var obj = arg[i];
+                const obj = arg[i];
 
-                if (!((obj instanceof Line) || (obj instanceof Curve))) {
+                if ((obj instanceof Line) || (obj instanceof Curve)) {
+                    // if objects do not link up, moveto segments are inserted to cover the gaps
+                    if (!previousEnd || !previousEnd.equals(obj.start)) this.appendSegment(Path.createSegment('M', obj.start));
+
+                    if (obj instanceof Line) {
+                        this.appendSegment(Path.createSegment('L', obj.end));
+
+                    } else {
+                        this.appendSegment(Path.createSegment('C', obj.controlPoint1, obj.controlPoint2, obj.end));
+                    }
+
+                    previousEnd = obj.end;
+                    continue;
+                }
+
+                // any other shape is a subpath (subpaths) of its own
+                if (!appendShape(this, obj)) {
                     throw new Error('Cannot construct a path segment from the provided object.');
                 }
 
-                if (i === 0) this.appendSegment(Path.createSegment('M', obj.start));
-
-                // if objects do not link up, moveto segments are inserted to cover the gaps
-                if (previousObj && !previousObj.end.equals(obj.start)) this.appendSegment(Path.createSegment('M', obj.start));
-
-                if (obj instanceof Line) {
-                    this.appendSegment(Path.createSegment('L', obj.end));
-
-                } else if (obj instanceof Curve) {
-                    this.appendSegment(Path.createSegment('C', obj.controlPoint1, obj.controlPoint2, obj.end));
-                }
-
-                previousObj = obj;
+                previousEnd = null;
             }
         }
 
@@ -79,18 +148,9 @@ export const Path = function(arg) {
         this.appendSegment(Path.createSegment('C', arg.controlPoint1, arg.controlPoint2, arg.end));
 
     } else if (arg instanceof Polyline) { // create from a Polyline
-        if (!(arg.points && (arg.points.length !== 0))) return; // if Polyline has no points, leave Path empty
+        appendPolyline(this, arg, false);
 
-        n = arg.points.length;
-        for (i = 0; i < n; i++) {
-
-            var point = arg.points[i];
-
-            if (i === 0) this.appendSegment(Path.createSegment('M', point));
-            else this.appendSegment(Path.createSegment('L', point));
-        }
-
-    } else { // unknown object
+    } else if (!appendShape(this, arg)) { // create from a Rect, an Ellipse or a Path; or an unknown object
         throw new Error('Cannot construct a path from the provided object.');
     }
 };
@@ -190,24 +250,48 @@ Path.prototype = {
     // If path has only invisible segments, returns bbox of the end point of last segment.
     bbox: function() {
 
-        var segments = this.segments;
-        var numSegments = segments.length;
+        const segments = this.segments;
+        const numSegments = segments.length;
         if (numSegments === 0) return null; // if segments is an empty array
 
-        var bbox;
-        for (var i = 0; i < numSegments; i++) {
+        let firstBBox = null;
+        let isUnion = false;
+        let x, y, width, height;
+        for (let i = 0; i < numSegments; i++) {
 
-            var segment = segments[i];
-            if (segment.isVisible) {
-                var segmentBBox = segment.bbox();
-                bbox = bbox ? bbox.union(segmentBBox) : segmentBBox;
+            const segment = segments[i];
+            if (!segment.isVisible) continue;
+
+            const segmentBBox = segment.bbox();
+            if (!firstBBox) {
+                // A path with one visible segment returns the bbox of the segment.
+                firstBBox = segmentBBox;
+                continue;
             }
+
+            if (!isUnion) {
+                // The second visible segment: the union starts from the first bbox.
+                x = firstBBox.x;
+                y = firstBBox.y;
+                width = firstBBox.width;
+                height = firstBBox.height;
+                isUnion = true;
+            }
+
+            // The union of the two rectangles, the way `Rect.prototype.union()` computes it.
+            const cornerX = max(x + width, segmentBBox.x + segmentBBox.width);
+            const cornerY = max(y + height, segmentBBox.y + segmentBBox.height);
+            x = min(x, segmentBBox.x);
+            y = min(y, segmentBBox.y);
+            width = cornerX - x;
+            height = cornerY - y;
         }
 
-        if (bbox) return bbox;
+        if (isUnion) return new Rect(x, y, width, height);
+        if (firstBBox) return firstBBox;
 
         // if the path has only invisible elements, return end point of last segment
-        var lastSegment = segments[numSegments - 1];
+        const lastSegment = segments[numSegments - 1];
         return new Rect(lastSegment.end.x, lastSegment.end.y, 0, 0);
     },
 
@@ -350,19 +434,16 @@ Path.prototype = {
     // Precision may be adjusted by passing an `opt` object.
     containsPoint: function(p, opt) {
 
-        var polylines = this.toPolylines(opt);
-        if (!polylines) return false; // shortcut (this path has no polylines)
+        const subpaths = this.toPoints(opt);
+        if (!subpaths) return false; // shortcut (this path has no polylines)
 
-        var numPolylines = polylines.length;
+        const x = p.x;
+        const y = p.y;
 
-        // how many component polylines does `p` lie within?
-        var numIntersections = 0;
-        for (var i = 0; i < numPolylines; i++) {
-            var polyline = polylines[i];
-            if (polyline.containsPoint(p)) {
-                // `p` lies within this polyline
-                numIntersections++;
-            }
+        // how many subpaths does `p` lie within?
+        let numIntersections = 0;
+        for (let i = 0, n = subpaths.length; i < n; i++) {
+            if (containsPoint(subpaths[i], x, y)) numIntersections++;
         }
 
         // returns `true` for odd numbers of intersections (even-odd algorithm)
@@ -658,23 +739,26 @@ Path.prototype = {
 
     intersectionWithLine: function(line, opt) {
 
-        var intersection = null;
-        var polylines = this.toPolylines(opt);
-        if (!polylines) return null;
-        for (var i = 0, n = polylines.length; i < n; i++) {
-            var polyline = polylines[i];
-            var polylineIntersection = line.intersect(polyline);
-            if (polylineIntersection) {
-                intersection || (intersection = []);
-                if (Array.isArray(polylineIntersection)) {
-                    Array.prototype.push.apply(intersection, polylineIntersection);
-                } else {
-                    intersection.push(polylineIntersection);
+        // the points of the subpaths are only read here, so no polylines are created from them
+        const subpaths = this.toPoints(opt);
+        if (!subpaths) return null;
+
+        let intersections = null;
+        for (let i = 0, n = subpaths.length; i < n; i++) {
+            const points = subpaths[i];
+            for (let j = 0, m = points.length - 1; j < m; j++) {
+                const { start, end } = line;
+                const p1 = points[j];
+                const p2 = points[j + 1];
+                const point = intersection(start.x, start.y, end.x, end.y, p1.x, p1.y, p2.x, p2.y);
+                if (point) {
+                    intersections || (intersections = []);
+                    intersections.push(point);
                 }
             }
         }
 
-        return intersection;
+        return intersections;
     },
 
     isDifferentiable: function() {
@@ -830,7 +914,7 @@ Path.prototype = {
         }
 
         // if length requested is higher than the length of the path, return last visible segment endpoint
-        if (lastVisibleSegment) return (fromStart ? lastVisibleSegment.end : lastVisibleSegment.start);
+        if (lastVisibleSegment) return (fromStart ? lastVisibleSegment.end : lastVisibleSegment.start).clone();
 
         // if no visible segment, return last segment end point (no matter if fromStart or no)
         var lastSegment = segments[numSegments - 1];
@@ -1183,11 +1267,11 @@ Path.prototype = {
             var segment = segments[i];
             if (segment.isVisible) {
                 var currentSegmentSubdivisions = segmentSubdivisions[i];
-                if (currentSegmentSubdivisions.length > 0) {
-                    var subdivisionPoints = currentSegmentSubdivisions.map(function(curve) {
-                        return curve.start;
-                    });
-                    Array.prototype.push.apply(partialPoints, subdivisionPoints);
+                var numSubdivisions = currentSegmentSubdivisions.length;
+                if (numSubdivisions > 0) {
+                    for (var j = 0; j < numSubdivisions; j++) {
+                        partialPoints.push(currentSegmentSubdivisions[j].start);
+                    }
                 } else {
                     partialPoints.push(segment.start);
                 }
@@ -1230,6 +1314,17 @@ Path.prototype = {
         }
 
         return pathData.trim();
+    },
+
+    transform: function(matrix) {
+
+        const plainMatrix = toPlainMatrix(matrix);
+        const segments = this.segments;
+        for (let i = 0, n = segments.length; i < n; i++) {
+            segments[i].transform(plainMatrix);
+        }
+
+        return this;
     },
 
     translate: function(tx, ty) {
@@ -1528,6 +1623,11 @@ var segmentPrototype = {
     },
 
     // virtual
+    transform: function() {
+
+        throw new Error('Declaration missing for virtual function.');
+    },
+
     translate: function() {
 
         throw new Error('Declaration missing for virtual function.');
@@ -1702,6 +1802,12 @@ var linetoPrototype = {
         return this.type + ' ' + this.start + ' ' + this.end;
     },
 
+    transform: function(matrix) {
+
+        transformPoint(this.end, toPlainMatrix(matrix));
+        return this;
+    },
+
     translate: function(tx, ty) {
 
         this.end.translate(tx, ty);
@@ -1869,6 +1975,15 @@ var curvetoPrototype = {
     toString: function() {
 
         return this.type + ' ' + this.start + ' ' + this.controlPoint1 + ' ' + this.controlPoint2 + ' ' + this.end;
+    },
+
+    transform: function(matrix) {
+
+        const plainMatrix = toPlainMatrix(matrix);
+        transformPoint(this.controlPoint1, plainMatrix);
+        transformPoint(this.controlPoint2, plainMatrix);
+        transformPoint(this.end, plainMatrix);
+        return this;
     },
 
     translate: function(tx, ty) {
@@ -2101,6 +2216,12 @@ var movetoPrototype = {
         return this.type + ' ' + this.end;
     },
 
+    transform: function(matrix) {
+
+        transformPoint(this.end, toPlainMatrix(matrix));
+        return this;
+    },
+
     translate: function(tx, ty) {
 
         this.end.translate(tx, ty);
@@ -2209,6 +2330,11 @@ var closepathPrototype = {
     toString: function() {
 
         return this.type + ' ' + this.start + ' ' + this.end;
+    },
+
+    transform: function() {
+
+        return this;
     },
 
     translate: function() {

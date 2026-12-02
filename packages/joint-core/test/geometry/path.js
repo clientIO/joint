@@ -16,6 +16,40 @@ QUnit.module('path', function(hooks) {
 
     QUnit.module('constructor', function() {
 
+        QUnit.test('creates a path from a single shape', function(assert) {
+
+            const line = new g.Line(new g.Point(0, 0), new g.Point(10, 10));
+            assert.equal(new g.Path(line).serialize(), 'M 0 0 L 10 10');
+
+            const curve = new g.Curve(new g.Point(0, 0), new g.Point(0, 10), new g.Point(10, 10), new g.Point(10, 0));
+            assert.equal(new g.Path(curve).serialize(), 'M 0 0 C 0 10 10 10 10 0');
+
+            const polyline = new g.Polyline([new g.Point(0, 0), new g.Point(10, 0), new g.Point(10, 10)]);
+            assert.equal(new g.Path(polyline).serialize(), 'M 0 0 L 10 0 L 10 10');
+            assert.equal(new g.Path(new g.Polyline()).segments.length, 0);
+
+            const rect = new g.Rect(10, 20, 30, 40);
+            assert.equal(new g.Path(rect).serialize(), 'M 10 20 L 40 20 L 40 60 L 10 60 Z');
+            assert.equal(rect.toString(), '10@20 40@60');
+
+            const ellipse = new g.Ellipse(new g.Point(100, 50), 20, 10);
+            const ellipsePath = new g.Path(ellipse);
+            assert.equal(ellipsePath.segments.length, 6);
+            // the control points are `KAPPA` times the radius away
+            assert.equal(g.KAPPA, 0.551784);
+            assert.equal(ellipsePath.getSegment(1).controlPoint1.x, 100 + 20 * g.KAPPA);
+            assert.equal(ellipsePath.getSegment(1).controlPoint2.y, 50 - 10 * g.KAPPA);
+            assert.equal(ellipsePath.round(2).serialize(), 'M 100 40 C 111.04 40 120 44.48 120 50 C 120 55.52 111.04 60 100 60 C 88.96 60 80 55.52 80 50 C 80 44.48 88.96 40 100 40 Z');
+            assert.equal(ellipsePath.bbox().round().toString(), '80@40 120@60');
+
+            const path = new g.Path('M 0 0 L 10 0 Z');
+            const pathCopy = new g.Path(path);
+            assert.notEqual(pathCopy, path);
+            assert.notEqual(pathCopy.segments[0], path.segments[0]);
+            assert.equal(pathCopy.serialize(), 'M 0 0 L 10 0 Z');
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 Z');
+        });
+
         QUnit.test('creates a new Path object', function(assert) {
 
             var error;
@@ -385,6 +419,64 @@ QUnit.module('path', function(hooks) {
             assert.ok(typeof path.segments !== 'undefined', 'has "segments" property');
             assert.ok(Array.isArray(path.segments));
             assert.equal(path.segments.length, 0);
+
+            // array of polylines: each polyline is a subpath of its own
+            path = new g.Path([
+                new g.Polyline([new g.Point(0, 0), new g.Point(10, 0), new g.Point(10, 10)]),
+                new g.Polyline([new g.Point(10, 10), new g.Point(20, 10)]),
+                new g.Polyline()
+            ]);
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10 M 10 10 L 20 10');
+            assert.equal(path.toPolylines().length, 2);
+            assert.equal(path.toPolylines()[0].serialize(), '0,0 10,0 10,10');
+            assert.equal(path.toPolylines()[1].serialize(), '10,10 20,10');
+
+            // array with a polygon: a closed subpath
+            path = new g.Path([
+                new g.Polygon([new g.Point(0, 0), new g.Point(10, 0), new g.Point(10, 10)]),
+                new g.Polyline([new g.Point(20, 20), new g.Point(30, 20)])
+            ]);
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10 Z M 20 20 L 30 20');
+
+            // array of lines, polylines, curves and paths
+            const innerPath = new g.Path('M 50 50 L 60 50 Z');
+            path = new g.Path([
+                new g.Line(new g.Point(0, 0), new g.Point(10, 0)),
+                new g.Line(new g.Point(10, 0), new g.Point(10, 10)),
+                new g.Polyline([new g.Point(10, 10), new g.Point(20, 10)]),
+                new g.Line(new g.Point(20, 10), new g.Point(30, 10)),
+                new g.Curve(new g.Point(30, 10), new g.Point(30, 20), new g.Point(40, 20), new g.Point(40, 10)),
+                innerPath,
+                new g.Line(new g.Point(50, 50), new g.Point(70, 70))
+            ]);
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10 M 10 10 L 20 10 M 20 10 L 30 10 C 30 20 40 20 40 10 M 50 50 L 60 50 Z M 50 50 L 70 70');
+            assert.equal(innerPath.serialize(), 'M 50 50 L 60 50 Z');
+            assert.equal(innerPath.segments.length, 3);
+            assert.notEqual(path.segments[8], innerPath.segments[0]);
+            assert.equal(path.segments[8].end.toString(), innerPath.segments[0].end.toString());
+
+            // array with a path of several subpaths and with an empty path
+            path = new g.Path([
+                new g.Path('M 0 0 L 10 0 Z M 20 20 L 30 20'),
+                new g.Path(),
+                new g.Polyline([new g.Point(40, 40), new g.Point(50, 40)])
+            ]);
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 Z M 20 20 L 30 20 M 40 40 L 50 40');
+            assert.equal(path.toPolylines().length, 3);
+            assert.equal(new g.Path([new g.Path()]).segments.length, 0);
+
+            // array with a rectangle and an ellipse
+            path = new g.Path([
+                new g.Rect(0, 0, 10, 10),
+                new g.Ellipse(new g.Point(50, 50), 10, 10)
+            ]);
+            assert.equal(path.toPolylines().length, 2);
+            assert.equal(path.getSubpaths()[0].serialize(), 'M 0 0 L 10 0 L 10 10 L 0 10 Z');
+            assert.equal(path.getSubpaths()[1].bbox().round().toString(), '40@40 60@60');
+
+            // a single polygon is not closed
+            path = new g.Path(new g.Polygon([new g.Point(0, 0), new g.Point(10, 0), new g.Point(10, 10)]));
+            assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10');
 
             // unexpected object (error)
             try {
@@ -1140,6 +1232,27 @@ QUnit.module('path', function(hooks) {
 
                 path = new g.Path('M 150 100 M 100 200');
                 assert.equal(path.bbox().toString(), '100@200 100@200');
+            });
+
+            QUnit.test('returns the union of the bounding boxes of the visible segments', function(assert) {
+
+                const path = new g.Path('M 0 0 C 200 0 200 100 0 100 L -20 50 M 300 300 L 310 320');
+                assert.equal(path.bbox().toString(), '-20@0 310@320');
+            });
+
+            QUnit.test('returns a new rectangle', function(assert) {
+
+                ['M 0 0 L 10 20', 'M 0 0 L 10 20 C 30 20 30 40 10 40 Z'].forEach(function(pathData) {
+                    const path = new g.Path(pathData);
+                    const expected = path.bbox().toString();
+                    const segmentBBoxes = path.segments.map((segment) => String(segment.bbox()));
+                    const bbox = path.bbox();
+                    bbox.x = 100;
+                    bbox.width = 100;
+                    assert.equal(path.bbox().toString(), expected, pathData);
+                    assert.deepEqual(path.segments.map((segment) => String(segment.bbox())), segmentBBoxes, pathData);
+                    assert.equal(path.serialize(), pathData);
+                });
             });
         });
 
@@ -2497,6 +2610,43 @@ QUnit.module('path', function(hooks) {
             });
         });
 
+        QUnit.module('intersectionWithLine()', function() {
+
+            const toStrings = (points) => points.map((point) => point.toString());
+
+            QUnit.test('returns null when the line does not meet the path', function(assert) {
+
+                const line = new g.Line('-10 30', '30 30');
+                assert.equal(new g.Path('M 0 0 L 20 0 L 10 20 Z').intersectionWithLine(line), null, 'lines');
+                assert.equal(new g.Path('M 0 0 C 0 20 20 20 20 0').intersectionWithLine(line), null, 'curve');
+                assert.equal(new g.Path().intersectionWithLine(line), null, 'no segments');
+            });
+
+            QUnit.test('returns the points in the order of the segments', function(assert) {
+
+                const line = new g.Line('-10 10', '30 10');
+                assert.deepEqual(toStrings(new g.Path('M 0 0 L 20 0 L 10 20 Z').intersectionWithLine(line)), ['15@10', '5@10'], 'closed');
+                assert.deepEqual(toStrings(new g.Path('M 0 0 L 20 0 L 10 20').intersectionWithLine(line)), ['15@10'], 'open');
+                assert.deepEqual(toStrings(new g.Path('M 0 0 L 0 20 M 10 0 L 10 20').intersectionWithLine(line)), ['0@10', '10@10'], 'two subpaths');
+                assert.deepEqual(toStrings(line.intersect(new g.Path('M 0 0 L 20 0 L 10 20 Z'))), ['15@10', '5@10'], 'line.intersect(path)');
+            });
+
+            QUnit.test('returns null for a path with nothing to intersect, whatever the line is', function(assert) {
+
+                assert.equal(new g.Path('M 10 10').intersectionWithLine(null), null, 'a path of a single moveto');
+                assert.equal(new g.Path().intersectionWithLine(null), null, 'a path of no segments');
+            });
+
+            QUnit.test('intersects the curves of the path', function(assert) {
+
+                const path = new g.Path('M 0 0 C 0 20 20 20 20 0');
+                const line = new g.Line('-10 10', '30 10');
+                const points = path.intersectionWithLine(line);
+                assert.deepEqual(toStrings(points.map((point) => point.round(0))), ['2@10', '18@10'], 'default precision');
+                assert.equal(path.intersectionWithLine(line, { precision: 0 }), null, 'precision 0: the curve is a line between its end points');
+            });
+        });
+
         QUnit.module('isDifferentiable()', function() {
 
             QUnit.test('sanity', function(assert) {
@@ -3147,6 +3297,22 @@ QUnit.module('path', function(hooks) {
                 assert.equal(x1 + '@' + y1, x2 + '@' + y2);
 
                 svg.remove();
+            });
+
+            QUnit.test('returns a new point for a length beyond the path', function(assert) {
+
+                const path = new g.Path('M 0 0 L 10 0 L 10 10');
+
+                const end = path.pointAtLength(1000);
+                assert.equal(end.toString(), '10@10');
+                assert.notEqual(end, path.segments[2].end);
+                end.x = 100;
+                assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10');
+
+                const start = path.pointAtLength(-1000);
+                assert.equal(start.toString(), '0@0');
+                start.x = 100;
+                assert.equal(path.serialize(), 'M 0 0 L 10 0 L 10 10');
             });
         });
 
@@ -4402,6 +4568,35 @@ QUnit.module('path', function(hooks) {
 
                 path = new g.Path('M 150 100 L 100 100 C 100 100 0 150 100 200 Z');
                 assert.equal(path.toString(), 'M 150 100 L 100 100 C 100 100 0 150 100 200 Z');
+            });
+        });
+
+        QUnit.module('transform(matrix)', function() {
+
+            QUnit.test('applies the matrix to every segment and returns the path', function(assert) {
+
+                const path = new g.Path('M 0 0 L 10 0 C 10 10 20 10 20 0 Z M 5 5 L 6 6');
+                assert.equal(path.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), path);
+                assert.equal(path.serialize(), 'M 10 -20 L 30 -15 C 20 15 40 20 50 -10 Z M 15 -2.5 L 16 1');
+                assert.equal(new g.Path().transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }).segments.length, 0, 'no segments');
+                assert.equal(new g.Path('M 1 2 L 3 4 C 5 6 7 8 9 10 Z').transform({ e: 10, f: -5 }).serialize(), 'M 11 -3 L 13 -1 C 15 1 17 3 19 5 Z', 'missing fields');
+            });
+
+            QUnit.test('gives the same points as transforming the points of the path', function(assert) {
+
+                const matrix = { a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 };
+                const path = new g.Path('M 0 0 L 10 0 C 10 10 20 10 20 0 Z');
+                const expected = path.toPoints({ precision: 1 })[0].map((point) => point.clone().transform(matrix).round(6).toString());
+                const points = path.clone().transform(matrix).toPoints({ precision: 1 })[0].map((point) => point.round(6).toString());
+                assert.deepEqual(points, expected);
+            });
+
+            QUnit.test('a segment of a path', function(assert) {
+
+                const path = new g.Path('M 0 0 L 10 0');
+                const segment = path.getSegment(1);
+                assert.equal(segment.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), segment);
+                assert.equal(path.serialize(), 'M 0 0 L 30 -15', 'only the end of the segment is changed');
             });
         });
 

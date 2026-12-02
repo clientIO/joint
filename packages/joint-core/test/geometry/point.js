@@ -44,6 +44,31 @@ QUnit.module('point', function() {
             });
         });
 
+        QUnit.module('chooseClosestIndex(points)', function() {
+
+            QUnit.test('returns the index of the closest point', function(assert) {
+                const a = new g.Point(10, 10);
+                const b = { x: 20, y: 20 };
+                const c = { x: 30, y: 30 };
+                assert.equal(a.chooseClosestIndex([]), -1);
+                assert.equal(a.chooseClosestIndex([b]), 0);
+                assert.equal(a.chooseClosestIndex([new g.Point(b)]), 0);
+                assert.equal(a.chooseClosestIndex(['30 30', '20 20']), 1);
+                assert.equal(a.chooseClosestIndex([c, { x: 12 }]), 1);
+                assert.equal(new g.Point(10, 0).chooseClosestIndex([{ x: 10, y: 50 }, { x: 10 }]), 1);
+                assert.equal(a.chooseClosestIndex([b, c]), 0);
+                assert.equal(a.chooseClosestIndex([c, b]), 1);
+            });
+
+            QUnit.test('returns the first index when several points are equally close', function(assert) {
+                const a = new g.Point(10, 10);
+                const b = { x: 20, y: 10 };
+                const c = { x: 10, y: 20 };
+                assert.equal(a.chooseClosestIndex([b, c]), 0);
+                assert.equal(a.chooseClosestIndex([c, b]), 0);
+            });
+        });
+
         QUnit.module('adhereToRect(rect)', function() {
             // TODO: implement
         });
@@ -220,6 +245,59 @@ QUnit.module('point', function() {
 
                 assert.equal((new g.Point(20, 30)).scale(2, 3, new g.Point(40, 45)).toString(), (new g.Point(0, 0)).toString());
             });
+
+            QUnit.test('with origin as a plain object or a string', function(assert) {
+
+                assert.equal((new g.Point(20, 30)).scale(2, 3, { x: 40, y: 45 }).toString(), '0@0');
+                assert.equal((new g.Point(20, 30)).scale(2, 3, '40 45').toString(), '0@0');
+            });
+
+            QUnit.test('does not change the origin', function(assert) {
+
+                const origin = new g.Point(40, 45);
+                const point = new g.Point(20, 30);
+                assert.equal(point.scale(2, 3, origin), point);
+                assert.equal(origin.toString(), '40@45');
+            });
+        });
+
+        QUnit.module('transform(matrix)', function() {
+
+            QUnit.test('applies the matrix to the point and returns the point', function(assert) {
+
+                const point = new g.Point(10, 20);
+                assert.equal(point.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), point);
+                assert.equal(point.toString(), '10@45');
+                assert.equal(new g.Point(10, 20).transform({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }).toString(), '10@20', 'identity');
+                assert.equal(new g.Point(10, 20).transform({ a: 1, b: 0, c: 0, d: 1, e: 5, f: 6 }).toString(), '15@26', 'translation');
+                assert.equal(new g.Point(10, 20).transform({ a: 2, b: 0, c: 0, d: 3, e: 0, f: 0 }).toString(), '20@60', 'scale');
+                assert.equal(new g.Point(10, 20).transform({ a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }).toString(), '-20@10', 'rotation by 90 degrees');
+                assert.equal(new g.Point(10, 20).transform({ a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }).toString(), new g.Point(10, 20).rotate(null, -90).round(10).toString(), 'the same as rotate()');
+            });
+
+            QUnit.test('reads the matrix from any object with the six fields', function(assert) {
+
+                class Matrix {
+                    get a() { return 0; }
+                    get b() { return 1; }
+                    get c() { return -1; }
+                    get d() { return 0; }
+                    get e() { return 100; }
+                    get f() { return 50; }
+                }
+                assert.equal(new g.Point(10, 20).transform(new Matrix()).toString(), '80@60');
+            });
+
+            QUnit.test('takes the missing fields of the matrix from the identity matrix', function(assert) {
+
+                assert.equal(new g.Point(10, 20).transform({ e: 5, f: 6 }).toString(), '15@26', 'translation');
+                assert.equal(new g.Point(10, 20).transform({ a: 2, d: 3 }).toString(), '20@60', 'scale');
+                assert.equal(new g.Point(10, 20).transform({ b: 1, c: -1 }).toString(), '-10@30', 'only b and c');
+                assert.equal(new g.Point(10, 20).transform({}).toString(), '10@20', 'no fields');
+                assert.throws(function() {
+                    new g.Point(10, 20).transform();
+                }, 'no matrix');
+            });
         });
 
         QUnit.module('translate(tx, ty)', function() {
@@ -344,6 +422,15 @@ QUnit.module('point', function() {
                 var point = new g.Point(4, 17);
                 point.update(16, 24);
                 assert.equal(point.toString(), '16@24');
+            });
+
+            QUnit.test('changes the values of x and y with string arg', function(assert) {
+
+                const point = new g.Point(2, 15);
+                point.update('10 20');
+                assert.equal(point.toString(), '10@20');
+                point.update('30@40');
+                assert.equal(point.toString(), '30@40');
             });
 
             QUnit.test('changes the values of x and y with object arg', function(assert) {

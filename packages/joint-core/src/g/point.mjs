@@ -12,6 +12,8 @@ import { bearing } from './line.bearing.mjs';
 import { squaredLength } from './line.squaredLength.mjs';
 import { length } from './line.length.mjs';
 import { types } from './types.mjs';
+import { ensurePoint } from './point.ensure.mjs';
+import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
 
 const {
     abs,
@@ -26,6 +28,11 @@ const {
     PI
 } = Math;
 
+function parsePointString(str) {
+    const xy = str.split(str.indexOf('@') === -1 ? ' ' : '@');
+    return [parseFloat(xy[0]), parseFloat(xy[1])];
+}
+
 export const Point = function(x, y) {
 
     if (!(this instanceof Point)) {
@@ -33,9 +40,7 @@ export const Point = function(x, y) {
     }
 
     if (typeof x === 'string') {
-        var xy = x.split(x.indexOf('@') === -1 ? ' ' : '@');
-        x = parseFloat(xy[0]);
-        y = parseFloat(xy[1]);
+        [x, y] = parsePointString(x);
 
     } else if (Object(x) === x) {
         y = x.y;
@@ -83,19 +88,26 @@ Point.prototype = {
 
     chooseClosest: function(points) {
 
-        var n = points.length;
-        if (n === 1) return new Point(points[0]);
-        var closest = null;
-        var minSqrDistance = Infinity;
-        for (var i = 0; i < n; i++) {
-            var p = new Point(points[i]);
-            var sqrDistance = this.squaredDistance(p);
+        const index = this.chooseClosestIndex(points);
+        if (index === -1) return null;
+        return new Point(points[index]);
+    },
+
+    chooseClosestIndex: function(points) {
+
+        const n = points.length;
+        let closestIndex = -1;
+        let minSqrDistance = Infinity;
+        const candidate = new Point();
+        for (let i = 0; i < n; i++) {
+            candidate.update(points[i]);
+            const sqrDistance = this.squaredDistance(candidate);
             if (sqrDistance < minSqrDistance) {
-                closest = p;
+                closestIndex = i;
                 minSqrDistance = sqrDistance;
             }
         }
-        return closest;
+        return closestIndex;
     },
 
     // If point lies outside rectangle `r`, return the nearest point on the boundary of rect `r`,
@@ -284,9 +296,15 @@ Point.prototype = {
     // Scale point with origin.
     scale: function(sx, sy, origin) {
 
-        origin = (origin && new Point(origin)) || new Point(0, 0);
-        this.x = origin.x + sx * (this.x - origin.x);
-        this.y = origin.y + sy * (this.y - origin.y);
+        let originX = 0;
+        let originY = 0;
+        if (origin) {
+            const originPoint = ensurePoint(origin);
+            originX = originPoint.x;
+            originY = originPoint.y;
+        }
+        this.x = originX + sx * (this.x - originX);
+        this.y = originY + sy * (this.y - originY);
         return this;
     },
 
@@ -321,6 +339,14 @@ Point.prototype = {
         return 180 * rad / PI;
     },
 
+    // Applies the transformation matrix (an object with `a`, `b`, `c`, `d`, `e`, `f`) to the point.
+    // The fields missing in the matrix are the ones of the identity matrix.
+    transform: function(matrix) {
+
+        transformPoint(this, toPlainMatrix(matrix));
+        return this;
+    },
+
     toJSON: function() {
 
         return { x: this.x, y: this.y };
@@ -350,7 +376,10 @@ Point.prototype = {
 
     update: function(x, y) {
 
-        if ((Object(x) === x)) {
+        if (typeof x === 'string') {
+            [x, y] = parsePointString(x);
+
+        } else if (Object(x) === x) {
             y = x.y;
             x = x.x;
         }

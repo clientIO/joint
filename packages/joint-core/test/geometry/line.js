@@ -434,6 +434,43 @@ QUnit.module('line', function() {
             });
         });
 
+        QUnit.module('isCollinear(line)', function() {
+
+            QUnit.test('returns true for lines on the same infinite line', function(assert) {
+
+                const line = new g.Line('0 0', '100 0');
+                assert.ok(line.isCollinear(new g.Line('80 0', '120 0')), 'partial overlap');
+                assert.ok(line.isCollinear(new g.Line('20 0', '30 0')), 'containment');
+                assert.ok(line.isCollinear(new g.Line('0 0', '100 0')), 'identical');
+                assert.ok(line.isCollinear(new g.Line('100 0', '0 0')), 'reversed direction');
+                assert.ok(line.isCollinear(new g.Line('100 0', '150 0')), 'touching end to end');
+                assert.ok(line.isCollinear(new g.Line('200 0', '300 0')), 'collinear but disjoint');
+                assert.ok(new g.Line('0 0', '10 10').isCollinear(new g.Line('20 20', '30 30')), 'diagonal');
+            });
+
+            QUnit.test('returns false for lines that are not collinear', function(assert) {
+
+                const line = new g.Line('0 0', '100 0');
+                assert.notOk(line.isCollinear(new g.Line('0 5', '100 5')), 'parallel offset');
+                assert.notOk(line.isCollinear(new g.Line('50 -50', '50 50')), 'crossing');
+                assert.notOk(line.isCollinear(new g.Line('50 0', '50 50')), 'perpendicular ending on the line');
+                assert.notOk(line.isCollinear(new g.Line('0 0', '100 1')), 'sharing one endpoint only');
+            });
+
+            QUnit.test('handles zero-length lines', function(assert) {
+
+                const line = new g.Line('0 0', '10 0');
+                const pointOnLine = new g.Line('5 0', '5 0');
+                const pointOffLine = new g.Line('5 2', '5 2');
+                assert.ok(line.isCollinear(pointOnLine));
+                assert.ok(pointOnLine.isCollinear(line));
+                assert.notOk(line.isCollinear(pointOffLine));
+                assert.notOk(pointOffLine.isCollinear(line));
+                assert.ok(pointOnLine.isCollinear(pointOnLine.clone()), 'two identical points');
+                assert.ok(pointOnLine.isCollinear(pointOffLine), 'two distinct points');
+            });
+        });
+
         QUnit.module('isDifferentiable()', function() {
 
             QUnit.test('sanity', function(assert) {
@@ -827,6 +864,17 @@ QUnit.module('line', function() {
 
                 assert.equal(line.tangentAtLength(-4).toString(), '17.17157287525381@17.17157287525381 27.17157287525381@27.17157287525381');
                 assert.equal(line.tangentAtLength(-10000).toString(), '10@10 20@20');
+            });
+        });
+
+        QUnit.module('transform(matrix)', function() {
+
+            QUnit.test('applies the matrix to both ends and returns the line', function(assert) {
+
+                const line = new g.Line('1 2', '3 4');
+                assert.equal(line.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), line);
+                assert.equal(line.toString(), '10@-13.5 12@-6.5');
+                assert.equal(new g.Line('1 2', '3 4').transform({ e: 10, f: -5 }).toString(), '11@-3 13@-1', 'missing fields');
             });
         });
 

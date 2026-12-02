@@ -216,6 +216,50 @@ QUnit.module('routed carries a fallback flag and never leaves a link stuck routi
     });
 });
 
+QUnit.module('routes avoid cannot find', () => {
+    // Elements walling in the target: avoid finds no route to it and falls
+    // back to a straight line between the ends. With the ends aligned, that
+    // line looks like a valid route, but it runs through the wall.
+    async function initWalledInTarget({ withGap }) {
+        const graph = new joint.dia.Graph();
+        const rect = (x, y, width, height) => new joint.shapes.standard.Rectangle({ position: { x, y }, size: { width, height }});
+        const source = rect(0, 0, 100, 60);
+        const target = rect(320, 0, 100, 60);
+        const walls = [
+            rect(270, -50, 200, 20),
+            rect(270, 90, 200, 20),
+            rect(270, -30, 20, 120),
+            ...(withGap ? [] : [rect(450, -30, 20, 120)])
+        ];
+        const link = new joint.shapes.standard.Link({ source: { id: source.id }, target: { id: target.id }});
+        graph.resetCells([source, target, ...walls, link]);
+
+        const routerService = await joint.routers.avoid.initAvoidRouter(graph, {});
+        const routedEvents = [];
+        routerService.on('link:routed', (l, opt) => routedEvents.push(opt));
+        routerService.start();
+        return { routerService, routedEvents };
+    }
+
+    QUnit.test('a link to a walled-in target gets the fallback route', async assert => {
+        const { routerService, routedEvents } = await initWalledInTarget({ withGap: false });
+
+        assert.equal(routedEvents.length, 1);
+        assert.strictEqual(routedEvents[0].origin, 'fallback', 'avoid found no route, so its straight line is not applied');
+
+        routerService.stop();
+    });
+
+    QUnit.test('a link to a target reachable through a gap in the wall gets the avoid route', async assert => {
+        const { routerService, routedEvents } = await initWalledInTarget({ withGap: true });
+
+        assert.equal(routedEvents.length, 1);
+        assert.strictEqual(routedEvents[0].origin, 'avoid', 'avoid found a route through the gap');
+
+        routerService.stop();
+    });
+});
+
 QUnit.module('trackLink', () => {
     QUnit.test('an untracked link never receives "routing"/"routed" or a route, regardless of endpoint moves', async assert => {
         const graph = new joint.dia.Graph();
@@ -644,6 +688,69 @@ QUnit.module('destroy()', () => {
         assert.deepEqual(cancelledLinks, [link], 'the still-routing link is cancelled by destroy()');
     });
 
+    // No public API exposes the router or tells whether it was freed: read
+    // it off the provider and spy on its `delete()`, which frees it.
+    function spyOnAvoidDestroy(routerService) {
+        const { avoidRouter } = routerService.provider;
+        const spy = { calls: 0, restore: () => { delete avoidRouter.delete; } };
+        const freeRouter = avoidRouter.delete;
+        avoidRouter.delete = function() {
+            spy.calls++;
+            return freeRouter.apply(this, arguments);
+        };
+        return spy;
+    }
+
+    QUnit.test('frees the avoid router', async assert => {
+        const { routerService } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+        const spy = spyOnAvoidDestroy(routerService);
+
+        try {
+            routerService.destroy();
+        } finally {
+            spy.restore();
+        }
+
+        assert.equal(spy.calls, 1, 'the router and everything added to it are freed');
+    });
+
+    QUnit.test('called from a link:routing handler during a graph change, the change still completes', async assert => {
+        const { graph, routerService, source, target } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+
+        routerService.on('link:routing', () => {
+            routerService.destroy();
+        });
+
+        // The new link's fallback route fires `link:routing` before the
+        // link is registered with the (by then destroyed) provider.
+        const link = new joint.shapes.standard.Link({ source: { id: source.id }, target: { id: target.id }});
+        graph.addCell(link);
+
+        assert.ok(graph.getCell(link.id), 'the link was added without an error');
+    });
+
+    QUnit.test('called from a link:routed handler, frees the avoid router once the pass returns', async assert => {
+        const { routerService, source } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+        const spy = spyOnAvoidDestroy(routerService);
+
+        // `link:routed` fires from the connector callback, while avoid is
+        // still inside `processTransaction()`.
+        let callsDuringPass;
+        routerService.on('link:routed', () => {
+            routerService.destroy();
+            callsDuringPass = spy.calls;
+        });
+
+        try {
+            source.position(0, 200);
+        } finally {
+            spy.restore();
+        }
+
+        assert.strictEqual(callsDuringPass, 0, 'the router is not freed under its own running transaction');
+        assert.equal(spy.calls, 1, 'the router is freed once the pass has returned');
+    });
+
     QUnit.test('does nothing if there are no links with an open routing cycle', async assert => {
         const { routerService } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
 
@@ -920,5 +1027,88 @@ QUnit.module('worker.createWorker', () => {
         assert.equal(typeof messages[0].options.updateDebounceTime, 'number', 'worker options are forwarded');
 
         routerService.destroy();
+    });
+});
+
+QUnit.module('start() during an in-flight one-shot pass', () => {
+    // Regression: a queued `routeSubgraph()` pass used to run AFTER
+    // `start()`'s full-graph sync and replaced the engine's content with
+    // only the subgraph - leaving the live graph listener working against
+    // an engine that no longer held the rest of the graph (a listener
+    // referencing an element the engine does not hold aborts the WASM
+    // module irrecoverably). The queued pass is now superseded: it resolves
+    // as cancelled and the engine keeps holding the full graph.
+    QUnit.test('a queued routeSubgraph() pass is superseded by start(), leaving the engine holding the full graph', async assert => {
+        const graph = new joint.dia.Graph();
+        const size = { width: 100, height: 100 };
+        const a = new joint.shapes.standard.Rectangle({ position: { x: 0, y: 0 }, size });
+        const b = new joint.shapes.standard.Rectangle({ position: { x: 300, y: 0 }, size });
+        const linkAB = new joint.shapes.standard.Link({ source: { id: a.id }, target: { id: b.id }});
+        const c = new joint.shapes.standard.Rectangle({ position: { x: 0, y: 400 }, size });
+        const d = new joint.shapes.standard.Rectangle({ position: { x: 300, y: 400 }, size });
+        const linkCD = new joint.shapes.standard.Link({ source: { id: c.id }, target: { id: d.id }});
+        graph.resetCells([a, b, linkAB, c, d, linkCD]);
+
+        const routerService = await joint.routers.avoid.initAvoidRouter(graph, {});
+
+        const subgraphPass = routerService.routeSubgraph([a, b, linkAB]);
+        routerService.start();
+        const result = await subgraphPass;
+        assert.equal(result.status, 'cancelled', 'the queued one-shot pass reports it was superseded');
+
+        const routedLinks = [];
+        routerService.on('link:routed', (l) => routedLinks.push(l));
+
+        c.position(0, 800);
+
+        assert.ok(routedLinks.includes(linkCD), 'a link outside the one-shot subset is still routed while started');
+        assert.ok(isOrthogonalPath(linkCD), 'and its route is a real avoid route');
+
+        routerService.destroy();
+    });
+
+    QUnit.test('start() with no pass in flight still applies routes synchronously (main thread)', async assert => {
+        const graph = new joint.dia.Graph();
+        const size = { width: 100, height: 100 };
+        const source = new joint.shapes.standard.Rectangle({ position: { x: 0, y: 0 }, size });
+        const target = new joint.shapes.standard.Rectangle({ position: { x: 300, y: 0 }, size });
+        const link = new joint.shapes.standard.Link({ source: { id: source.id }, target: { id: target.id }});
+        graph.resetCells([source, target, link]);
+
+        const routerService = await joint.routers.avoid.initAvoidRouter(graph, {});
+
+        const routedLinks = [];
+        routerService.on('link:routed', (l) => routedLinks.push(l));
+
+        routerService.start();
+
+        assert.equal(routedLinks.length, 1, 'the initial sync ran during start(), not a microtask later');
+
+        routerService.destroy();
+    });
+});
+
+QUnit.module('idle after incremental changes (main thread)', () => {
+    // `MainThreadProvider` routes synchronously, so `idle` (driven by the
+    // provider's `processed`) must fire during the originating graph change,
+    // not only after `start()`'s initial sync / `routeAll()`.
+    QUnit.test('an element move fires idle', async assert => {
+        const { routerService, source } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+
+        let idleCount = 0;
+        routerService.on('idle', () => idleCount++);
+
+        source.position(50, 50);
+        assert.equal(idleCount, 1, 'idle fired for the element move');
+    });
+
+    QUnit.test('a link removal fires idle', async assert => {
+        const { routerService, link } = await initRouterWithLink({ x: 0, y: 0 }, { x: 300, y: 0 });
+
+        let idleCount = 0;
+        routerService.on('idle', () => idleCount++);
+
+        link.remove();
+        assert.equal(idleCount, 1, 'idle fired for the link removal');
     });
 });

@@ -133,7 +133,80 @@ QUnit.module('ellipse', function() {
     QUnit.module('prototype', function() {
 
         QUnit.module('bbox()', function() {
-            // TODO: implement
+
+            QUnit.test('returns the bounding box of the ellipse', function(assert) {
+
+                assert.equal(new g.Ellipse(new g.Point(10, 20), 30, 40).bbox().toString(), '-20@-20 40@60');
+            });
+
+            QUnit.test('returns the bounding box of the ellipse rotated around its center by an angle', function(assert) {
+
+                const ellipse = new g.Ellipse(new g.Point(10, 20), 30, 40);
+                assert.ok(ellipse.bbox(90) instanceof g.Rect);
+                assert.equal(ellipse.bbox(0).toString(), '-20@-20 40@60', 'no rotation');
+                assert.equal(ellipse.bbox(90).round(6).toString(), '-30@-10 50@50', 'the width and the height are swapped');
+                assert.equal(ellipse.bbox(180).round(6).toString(), '-20@-20 40@60');
+                assert.equal(ellipse.bbox(-90).round(6).toString(), ellipse.bbox(90).round(6).toString());
+                assert.equal(ellipse.bbox('90').round(6).toString(), ellipse.bbox(90).round(6).toString(), 'an angle given as a string');
+                assert.equal(ellipse.toString(), '10@20 30 40', 'the ellipse is not changed');
+                // a circle is the same for every angle
+                assert.equal(new g.Ellipse(new g.Point(10, 20), 30, 30).bbox(33).round(6).toString(), '-20@-10 40@50');
+                // the same as the bounding box of the rotated rectangle only for 0, 90, 180, ...
+                assert.equal(ellipse.bbox(90).round(6).toString(), ellipse.bbox().bbox(90).round(6).toString());
+            });
+
+            QUnit.test('the bounding box of a rotated ellipse is tight', function(assert) {
+
+                const ellipse = new g.Ellipse(new g.Point(10, 20), 30, 40);
+                const center = ellipse.center();
+                [30, 45, 123].forEach(function(angle) {
+                    const points = [];
+                    for (let i = 0; i < 3600; i++) {
+                        const t = i * Math.PI / 1800;
+                        points.push(new g.Point(10 + 30 * Math.cos(t), 20 + 40 * Math.sin(t)).rotate(center, angle));
+                    }
+                    const sampled = new g.Polyline(points).bbox();
+                    const bbox = ellipse.bbox(angle);
+                    assert.ok(Math.abs(bbox.x - sampled.x) < 1e-3, 'x, angle ' + angle);
+                    assert.ok(Math.abs(bbox.y - sampled.y) < 1e-3, 'y, angle ' + angle);
+                    assert.ok(Math.abs(bbox.width - sampled.width) < 1e-3, 'width, angle ' + angle);
+                    assert.ok(Math.abs(bbox.height - sampled.height) < 1e-3, 'height, angle ' + angle);
+                });
+            });
+
+            QUnit.test('returns the bounding box of the ellipse transformed by a matrix', function(assert) {
+
+                const ellipse = new g.Ellipse(new g.Point(10, 20), 30, 40);
+                const bbox = ellipse.bbox({ a: 1, b: 0, c: 0, d: 1, e: 5, f: 6 });
+                assert.ok(bbox instanceof g.Rect);
+                assert.equal(bbox.toString(), '-15@-14 45@66', 'translation');
+                assert.equal(ellipse.toString(), '10@20 30 40', 'the ellipse is not changed');
+                assert.equal(ellipse.bbox({ a: 2, b: 0, c: 0, d: 0.5, e: 0, f: 0 }).toString(), '-40@-10 80@30', 'scale');
+                assert.equal(ellipse.bbox({ a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }).toString(), '-60@-20 20@40', 'rotation by 90 degrees');
+                assert.equal(ellipse.bbox({ e: 5, f: 6 }).toString(), '-15@-14 45@66', 'missing fields');
+                assert.equal(ellipse.bbox({}).toString(), '-20@-20 40@60', 'no fields');
+                // a circle rotated by 45 degrees is the same circle
+                const { SQRT1_2 } = Math;
+                assert.equal(new g.Ellipse(new g.Point(0, 0), 10, 10).bbox({ a: SQRT1_2, b: SQRT1_2, c: -SQRT1_2, d: SQRT1_2, e: 0, f: 0 }).round(6).toString(), '-10@-10 10@10');
+            });
+
+            QUnit.test('is tight: the transformed ellipse touches every side', function(assert) {
+
+                const matrix = { a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 };
+                const ellipse = new g.Ellipse(new g.Point(10, 20), 30, 40);
+                const bbox = ellipse.bbox(matrix);
+                // the bounding box of points on the transformed ellipse
+                const points = [];
+                for (let i = 0; i < 3600; i++) {
+                    const angle = i * Math.PI / 1800;
+                    points.push(new g.Point(10 + 30 * Math.cos(angle), 20 + 40 * Math.sin(angle)).transform(matrix));
+                }
+                const sampled = new g.Polyline(points).bbox();
+                assert.ok(Math.abs(bbox.x - sampled.x) < 1e-3);
+                assert.ok(Math.abs(bbox.y - sampled.y) < 1e-3);
+                assert.ok(Math.abs(bbox.width - sampled.width) < 1e-3);
+                assert.ok(Math.abs(bbox.height - sampled.height) < 1e-3);
+            });
         });
 
         QUnit.module('clone()', function() {
@@ -142,6 +215,41 @@ QUnit.module('ellipse', function() {
 
         QUnit.module('equals(ellipse)', function() {
             // TODO: implement
+        });
+
+        QUnit.module('intersectionWithLine(line)', function() {
+
+            const toStrings = (points) => points.map((point) => point.toString());
+            const ellipse = new g.Ellipse(new g.Point(100, 50), 40, 20);
+
+            QUnit.test('returns null when the line does not meet the ellipse', function(assert) {
+
+                assert.equal(ellipse.intersectionWithLine(new g.Line('0 0', '200 0')), null, 'outside');
+                assert.equal(ellipse.intersectionWithLine(new g.Line('0 29', '200 29')), null, 'just above');
+                assert.equal(ellipse.intersectionWithLine(new g.Line('90 50', '110 50')), null, 'inside');
+                assert.equal(ellipse.intersectionWithLine(new g.Line('0 50', '50 50')), null, 'ends before the ellipse');
+                assert.equal(ellipse.intersectionWithLine(new g.Line('0 0', '0 0')), null, 'line of no length');
+                assert.equal((new g.Ellipse(new g.Point(-1e12, 0), 1, 1)).intersectionWithLine(new g.Line(new g.Point(0, 0), new g.Point(-1e-163, 0))), null, 'line too short to compute with');
+            });
+
+            QUnit.test('returns the intersections in the direction of the line', function(assert) {
+
+                assert.deepEqual(toStrings(ellipse.intersectionWithLine(new g.Line('0 50', '200 50'))), ['60@50', '140@50'], 'line goes through');
+                assert.deepEqual(toStrings(ellipse.intersectionWithLine(new g.Line('200 50', '0 50')).map((point) => point.round(6))), ['140@50', '60@50'], 'line goes through, reversed');
+                assert.deepEqual(toStrings(ellipse.intersectionWithLine(new g.Line('100 0', '100 100'))), ['100@30', '100@70'], 'vertical line');
+                assert.deepEqual(toStrings(ellipse.intersectionWithLine(new g.Line('100 50', '200 50'))), ['140@50'], 'line starts in the center');
+                assert.deepEqual(toStrings(ellipse.intersectionWithLine(new g.Line('0 30', '200 30'))), ['100@30'], 'line touches the ellipse');
+            });
+
+            QUnit.test('returns new points', function(assert) {
+
+                const line = new g.Line('0 50', '200 50');
+                const intersections = ellipse.intersectionWithLine(line);
+                assert.ok(intersections[0] instanceof g.Point);
+                intersections[0].x = 0;
+                assert.equal(line.toString(), '0@50 200@50');
+                assert.equal(ellipse.toString(), '100@50 40 20');
+            });
         });
 
         QUnit.module('intersectionWithLineFromCenterToPoint(point, angle)', function() {
