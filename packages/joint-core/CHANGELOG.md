@@ -1,5 +1,24 @@
 # @joint/core
 
+## 4.3.5
+
+### Patch Changes
+
+- alg - fix the TypeScript types failing to compile with TypeScript 4 (`types/alg.d.ts` imported `dia` and `g` with a `.d.ts` extension) (62056500)
+- dia.Graph - fix the `reset` event not passing the replaced cells as the `previousModels` option (c675407a)
+- connectors.jumpover - fix jumps drawn at the old crossings of links changed in a batch on an async paper (0d2fd6b4)
+- connectors.jumpover - do not create the views of links that are not visible (0d2fd6b4)
+- connectors.jumpover - fix jumps on a nearly vertical line (e.g. computed by a router) pointing to the opposite side (4c593a4d)
+- connectors.jumpover - skip links whose paths cannot cross when looking for jumps (4c593a4d)
+- connectors.jumpover - draw one jump over a track of close links, no higher than a single jump (4c593a4d)
+- mvc.Dom - fix `width()` and `height()` subtracting the padding and border of the other axis (a382d469)
+- dia.Paper - fix `updateCellsVisibility()` not hiding the cells that are not rendered yet (f3ce7a25)
+- dia.Paper - fix an idle `autoFreeze` paper staying frozen after `freeze()` and `unfreeze()` with the same `key` (b8ba1031)
+- dia.Paper - update the views requested during an update with a priority that had no updates in the same update (0d2fd6b4)
+- dia.CellView - fix `element:mouseleave` and `link:mouseleave` triggered on pointerup inside a shadow root (ba41299e)
+- dia.LinkView - fix a dragged arrowhead not connecting to the element under the pointer inside a shadow root (ba41299e)
+- dia.Paper - fix `element:pointerclick`, `link:pointerclick` and `blank:pointerclick` not triggered inside a shadow root (ba41299e)
+
 ## 4.3.4
 
 ### Patch Changes
