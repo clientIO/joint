@@ -87,7 +87,7 @@ You agree to this agreement by commenting on a pull request, from Your own GitHu
 with this sentence, alone on a line of its own:
 
 ```
-I have read the JointJS Contributor License Agreement and I agree to it.
+I have read the JointJS Contributor License Agreement (version 1) and I agree to it.
 ```
 
 The agreement applies to all Contributions You submit, before or after the date of that

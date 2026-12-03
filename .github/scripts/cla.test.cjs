@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { describe, it } = require('node:test');
 const cla = require('./cla.cjs');
 
@@ -202,13 +204,16 @@ class FakeGitHub {
     }
 
     /** A pull request opened by `opener` with commits by `authors` (GitHub accounts of their emails). */
-    addPull(number, opener, { base = 'master', authors = [opener], unlinked = 0, commitCount, headOwner = opener } = {}) {
+    addPull(number, opener, { base = 'master', authors = [opener], unlinked = 0, commitCount, headOwner = opener, headSha } = {}) {
         const commits = [
             ...authors.map((user, index) => ({ sha: `${number}-c${index}-0000000`, author: user, commit: { author: { name: user.login } } })),
             ...Array.from({ length: unlinked }, (_, index) => ({ sha: `${number}-u${index}-1111111`, author: null, commit: { author: { name: '@everyone [x](https://evil.example)' } } })),
         ];
+        if (headSha && commits.length > 0) {
+            commits[commits.length - 1].sha = headSha;
+        }
         // The head is the last commit, as on GitHub.
-        const sha = commits.at(-1).sha;
+        const sha = headSha ?? commits.at(-1).sha;
         const pull = {
             number,
             state: 'open',
@@ -838,13 +843,20 @@ describe('the CLA check of a pull request', () => {
         await assert.rejects(check(fake, 1), { status: 403 });
     });
 
-    it('checks nothing when the fork of the head was deleted', async () => {
+    it('still checks an open pull request when head_repository is null, and skips when closed', async () => {
         const fake = new FakeGitHub();
         fake.addPull(1, OUTSIDER);
         const context = runContext(fake, 1);
         context.payload.workflow_run.head_repository = null;
-        assert.deepEqual(await cla.checkFromWorkflowRun({ github: fake, context, core }), []);
-        assert.equal(fake.statuses.length, 0);
+        await cla.checkFromWorkflowRun({ github: fake, context, core });
+        assert.equal(fake.lastStatus(1).state, 'failure');
+
+        const closedFake = new FakeGitHub();
+        closedFake.addPull(1, OUTSIDER).state = 'closed';
+        const closedContext = runContext(closedFake, 1);
+        closedContext.payload.workflow_run.head_repository = null;
+        assert.equal(await cla.checkFromWorkflowRun({ github: closedFake, context: closedContext, core }), null);
+        assert.equal(closedFake.statuses.length, 0);
     });
 
     it('ignores comments on a closed pull request', async () => {
@@ -852,6 +864,114 @@ describe('the CLA check of a pull request', () => {
         fake.addPull(1, OUTSIDER).state = 'closed';
         await sign(fake, 1, OUTSIDER);
         assert.deepEqual(fake.readSignatureList(), []);
+    });
+
+    it('aggregates CLA requirements across all open checked pull requests sharing a head SHA', async () => {
+        const fake = new FakeGitHub();
+        const sharedSha = 'shared-head-0001';
+        // PR 1 targets dev and only has a team member; PR 2 targets master with the same head SHA and an unsigned outsider.
+        fake.addPull(1, TEAM, { base: 'dev', authors: [TEAM], headSha: sharedSha });
+        fake.addPull(2, OUTSIDER, { base: 'master', authors: [TEAM], headSha: sharedSha });
+        await check(fake, 1);
+        assert.equal(fake.lastStatus(1).state, 'failure');
+        assert.ok(fake.lastStatus(1).description.includes('outsider'));
+        assert.equal(fake.checkComment(1), undefined);
+        assert.ok(fake.checkComment(2).body.includes('@outsider'));
+        assert.equal(fake.lastStatus(1).target_url, fake.checkComment(2).html_url);
+
+        await sign(fake, 2, OUTSIDER);
+        assert.equal(fake.lastStatus(1).state, 'success');
+        assert.equal(fake.thanksComments(2).length, 1);
+        assert.equal(fake.thanksComments(1).length, 0);
+    });
+
+    it('fails a shared head SHA when another open checked pull request has too many commits or unlinked emails', async () => {
+        const fake = new FakeGitHub();
+        const sharedSha = 'shared-head-0002';
+        fake.addPull(1, TEAM, { base: 'master', authors: [TEAM], headSha: sharedSha });
+        fake.addPull(2, TEAM, { base: 'dev', authors: [TEAM], unlinked: 1, headSha: sharedSha });
+        await check(fake, 1);
+        assert.equal(fake.lastStatus(1).state, 'failure');
+        assert.ok(fake.lastStatus(1).description.includes('not linked'));
+
+        const largeFake = new FakeGitHub();
+        const largeSha = 'shared-head-0003';
+        largeFake.addPull(1, TEAM, { base: 'master', authors: [TEAM], headSha: largeSha });
+        largeFake.addPull(2, TEAM, { base: 'dev', authors: Array(300).fill(TEAM), commitCount: 300, headSha: largeSha });
+        await check(largeFake, 1);
+        assert.equal(largeFake.lastStatus(1).state, 'failure');
+        assert.ok(largeFake.lastStatus(1).description.includes('250'));
+    });
+
+    it('does not let an unchecked base pull request sharing a head SHA block a checked pull request', async () => {
+        const fake = new FakeGitHub();
+        const sharedSha = 'shared-head-0004';
+        fake.addPull(1, TEAM, { base: 'master', authors: [TEAM], headSha: sharedSha });
+        fake.addPull(2, OUTSIDER, { base: 'feature', authors: [OUTSIDER], headSha: sharedSha });
+        await check(fake, 1);
+        assert.equal(fake.lastStatus(1).state, 'success');
+        assert.equal(fake.checkComment(2), undefined);
+    });
+
+    it('records the signature and returns unique head SHAs separately from serialized status checks', async () => {
+        const fake = new FakeGitHub();
+        const sharedSha = 'shared-head-0005';
+        fake.addPull(1, OUTSIDER, { base: 'master', headSha: sharedSha });
+        fake.addPull(2, OUTSIDER, { base: 'dev', headSha: sharedSha });
+        fake.addPull(3, OUTSIDER, { base: 'master' });
+        const heads = await cla.recordFromComment({ github: fake, context: commentContext(1, OUTSIDER, cla.SENTENCE), core });
+        assert.deepEqual(heads, [sharedSha, fake.pulls.get(3).head.sha]);
+        // Recording does not write statuses directly: the per-head serialized check job does.
+        assert.equal(fake.statuses.length, 0);
+        assert.equal(fake.readSignatureList().length, 1);
+        assert.deepEqual(fake.reactions, [{ commentId: 42, content: '+1' }]);
+
+        for (const headSha of heads) {
+            await cla.checkHeadFromRun({ github: fake, context: commentContext(1, OUTSIDER, cla.SENTENCE), core, headSha });
+        }
+        assert.equal(fake.lastStatus(1).state, 'success');
+        assert.equal(fake.lastStatus(3).state, 'success');
+    });
+
+    it('rejects consent to an older or unversioned agreement without recording it', async () => {
+        const fake = new FakeGitHub();
+        fake.addPull(1, OUTSIDER);
+        const unversioned = 'I have read the JointJS Contributor License Agreement and I agree to it.';
+        const olderVersion = `I have read the JointJS Contributor License Agreement (version ${cla.AGREEMENT_VERSION - 1}) and I agree to it.`;
+        assert.deepEqual(await cla.recordFromComment({ github: fake, context: commentContext(1, OUTSIDER, unversioned), core }), []);
+        assert.deepEqual(await cla.recordFromComment({ github: fake, context: commentContext(1, OUTSIDER, olderVersion), core }), []);
+        assert.deepEqual(fake.readSignatureList(), []);
+        assert.deepEqual(fake.reactions, []);
+        assert.equal(fake.statuses.length, 0);
+    });
+
+    it('overwrites a prior success with error when PR discovery or fetch fails on a shared head SHA', async () => {
+        const fake = new FakeGitHub();
+        const sharedSha = 'shared-head-error';
+        fake.addPull(1, TEAM, { base: 'dev', authors: [TEAM], headSha: sharedSha });
+        await check(fake, 1);
+        assert.equal(fake.lastStatus(1).state, 'success');
+
+        fake.addPull(2, OUTSIDER, { base: 'master', authors: [TEAM], headSha: sharedSha });
+        const realGet = fake.rest.pulls.get;
+        fake.rest.pulls.get = async (params) => {
+            if (params.pull_number === 2) {
+                throw httpError(502);
+            }
+            return realGet(params);
+        };
+        await assert.rejects(check(fake, 2), { status: 502 });
+        assert.equal(fake.lastStatus(1).state, 'error');
+        assert.equal(fake.lastStatus(1).target_url, 'https://github.com/clientIO/joint/actions/runs/7');
+
+        // Also fail closed if pulls.list itself fails.
+        fake.rest.pulls.get = realGet;
+        fake.statuses.push({ sha: sharedSha, state: 'success', context: cla.STATUS_CONTEXT });
+        fake.rest.pulls.list = async () => {
+            throw httpError(503);
+        };
+        await assert.rejects(check(fake, 2), { status: 503 });
+        assert.equal(fake.lastStatus(1).state, 'error');
     });
 });
 
@@ -862,16 +982,32 @@ describe('the sentence of the agreement', () => {
         assert.ok(cla.isSigningComment(`Sure!\n\n${cla.SENTENCE}\n\nThanks`));
     });
 
-    it('is not recognized quoted, hidden, changed or in other text', () => {
+    it('is not recognized quoted, hidden, changed, unversioned, wrong version, or in other text', () => {
         assert.ok(!cla.isSigningComment(`> ${cla.SENTENCE}`));
         assert.ok(!cla.isSigningComment(`<!-- ${cla.SENTENCE} -->`));
         assert.ok(!cla.isSigningComment(`I do not agree: ${cla.SENTENCE}`));
         assert.ok(!cla.isSigningComment(cla.SENTENCE.replace('agree', 'disagree')));
+        assert.ok(!cla.isSigningComment('I have read the JointJS Contributor License Agreement and I agree to it.'));
+        assert.ok(!cla.isSigningComment(cla.SENTENCE.replace(`version ${cla.AGREEMENT_VERSION}`, `version ${cla.AGREEMENT_VERSION - 1}`)));
+        assert.ok(!cla.isSigningComment(cla.SENTENCE.replace(`version ${cla.AGREEMENT_VERSION}`, `version ${cla.AGREEMENT_VERSION + 1}`)));
         assert.ok(!cla.isSigningComment('ok'));
         assert.ok(!cla.isSigningComment(undefined));
     });
 
-    it('contains the word the workflow filters comments by', () => {
+    it('contains the word the workflow filters comments by and binds the current version in CLA.md', () => {
         assert.ok(cla.SENTENCE.toLowerCase().includes('agree'));
+        assert.ok(cla.SENTENCE.includes(`(version ${cla.AGREEMENT_VERSION})`));
+        const agreement = fs.readFileSync(path.join(__dirname, '..', '..', 'CLA.md'), 'utf8');
+        assert.ok(agreement.includes(`Version ${cla.AGREEMENT_VERSION}`));
+        assert.ok(agreement.includes(cla.SENTENCE));
+    });
+
+    it('shares the per-head status concurrency group between cla-check and cla-sign check job', () => {
+        const workflowsDir = path.join(__dirname, '..', 'workflows');
+        const checkWorkflow = fs.readFileSync(path.join(workflowsDir, 'cla-check.yml'), 'utf8');
+        const signWorkflow = fs.readFileSync(path.join(workflowsDir, 'cla-sign.yml'), 'utf8');
+        assert.ok(checkWorkflow.includes('group: cla-status-${{ github.event.workflow_run.head_sha }}'));
+        assert.ok(signWorkflow.includes('group: cla-status-${{ matrix.head_sha }}'));
+        assert.ok(!/^concurrency:/m.test(signWorkflow), 'cla-sign must not have a top-level concurrency group that drops agreements');
     });
 });

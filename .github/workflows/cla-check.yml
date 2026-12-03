@@ -17,8 +17,10 @@ on:
 
 permissions: {}
 
+# Shared with `cla-sign.yml`'s `check` job: per-head status reporting is serialized so an
+# older evaluation cannot overwrite a completed signing run's status.
 concurrency:
-  group: cla-check-${{ github.event.workflow_run.head_sha }}
+  group: cla-status-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 jobs:

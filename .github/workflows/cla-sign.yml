@@ -17,12 +17,13 @@ on: # zizmor: ignore[concurrency-limits]
 
 permissions: {}
 
-# No concurrency group: GitHub keeps one pending run per group and cancels the others,
-# which would drop agreements. Concurrent writes of the signatures file are retried by
-# the script instead (each write names the file version it replaces).
+# No top-level concurrency group: GitHub keeps one pending run per group and cancels the
+# others, which would drop agreements. `record` runs concurrently (retrying concurrent
+# writes to `signatures.json`), and `check` shares the per-head `cla-status-<head_sha>`
+# concurrency group with `cla-check.yml` so status reporting is serialized per head.
 
 jobs:
-  sign:
+  record:
     name: Record the CLA agreement
     # A comment on a pull request by its own author (not an edit by someone else), not a bot,
     # that may be the sentence: the script checks it exactly.
@@ -34,6 +35,41 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # the signatures branch
+      pull-requests: write # the pull request and its commits; reacting to a pull request comment needs it too
+      issues: write # the thumbs-up reaction on the agreement comment
+    outputs:
+      heads: ${{ steps.record.outputs.heads }}
+    steps:
+      - name: Checkout the check script of the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Record the agreement
+        id: record
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { recordFromComment } = require('./.github/scripts/cla.cjs');
+            const heads = await recordFromComment({ github, context, core });
+            core.setOutput('heads', JSON.stringify(heads));
+
+  check:
+    name: Check the CLA status
+    needs: record
+    if: ${{ needs.record.outputs.heads != '' && needs.record.outputs.heads != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        head_sha: ${{ fromJson(needs.record.outputs.heads) }}
+    concurrency:
+      group: cla-status-${{ matrix.head_sha }}
+      cancel-in-progress: false
+    permissions:
+      contents: read # the script and the signatures; the collaborator check of the team
       pull-requests: write # the pull request and its commits; a comment on a pull request needs it too
       issues: write # the comment on the pull request
       statuses: write # the license/cla status
@@ -45,9 +81,11 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: Record the agreement and check the pull request
+      - name: Check the pull request
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          HEAD_SHA: ${{ matrix.head_sha }}
         with:
           script: |
-            const { signFromComment } = require('./.github/scripts/cla.cjs');
-            await signFromComment({ github, context, core });
+            const { checkHeadFromRun } = require('./.github/scripts/cla.cjs');
+            await checkHeadFromRun({ github, context, core, headSha: process.env.HEAD_SHA });

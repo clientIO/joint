@@ -20,7 +20,7 @@ const SIGNATURES_PATH = 'signatures.json';
 const AGREEMENT_PATH = 'CLA.md';
 // Raised with every change of the agreement, with the version line of CLA.md: earlier signatures no longer count.
 const AGREEMENT_VERSION = 1;
-const SENTENCE = 'I have read the JointJS Contributor License Agreement and I agree to it.';
+const SENTENCE = `I have read the JointJS Contributor License Agreement (version ${AGREEMENT_VERSION}) and I agree to it.`;
 // Identifies the comment of this check on a pull request, to update it.
 const MARKER = '<!-- jointjs-cla-check -->';
 // The separate comment thanking everyone once they have all agreed.
@@ -37,6 +37,8 @@ const MAX_WRITE_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 250;
 const CHECKED_BASES = new Set(['master', 'dev']);
 const STATUS_DESCRIPTION_LENGTH = 140;
+// GitHub Actions allows at most 256 jobs per matrix.
+const MAX_MATRIX_HEADS = 256;
 
 const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -356,57 +358,111 @@ async function isUnchanged(github, repo, pull) {
 }
 
 /**
- * The result on the pull request: its comment and status. An agreement recorded by a
- * concurrent comment is never reported as missing: the signatures are read again right
- * before the status. Nothing is reported for a head or base the pull request has left -
- * the run of that change reports it. (Runs of two heads can still interleave, so the
- * comment is a courtesy; the status is what counts, and is set for its own head only.)
+ * Combines the results of every open checked pull request sharing a head commit: the
+ * `license/cla` commit status applies to all of them, so it only passes when every
+ * shared-head pull request is complete.
  */
-async function report(github, repo, pull, defaultBranch, evaluated) {
-    if (!await isUnchanged(github, repo, pull)) {
-        return null;
+function aggregateResults(results) {
+    const pending = new Map();
+    const unlinked = new Map();
+    let isTooLarge = false;
+    for (const result of results) {
+        if (result.isTooLarge) {
+            isTooLarge = true;
+        }
+        for (const user of result.pending) {
+            if (!pending.has(user.id)) {
+                pending.set(user.id, user);
+            }
+        }
+        for (const commit of result.unlinked) {
+            if (!unlinked.has(commit.sha)) {
+                unlinked.set(commit.sha, commit);
+            }
+        }
     }
-    const url = agreementUrl(repo, defaultBranch);
-    let result = await withCurrentSignatures(github, repo, evaluated);
-    let commentUrl = await writeComment(github, repo, pull.number, result, url);
-    const latest = await withCurrentSignatures(github, repo, result);
-    if (latest.pending.length !== result.pending.length) {
-        result = latest;
-        commentUrl = await writeComment(github, repo, pull.number, result, url);
-    }
-    if (!await isUnchanged(github, repo, pull)) {
-        return null;
-    }
-    const { state, description } = statusOf(result);
-    await setStatus(github, repo, pull.head.sha, state, description, commentUrl ?? url);
-    return { state, description };
+    return {
+        isTooLarge,
+        isStale: false,
+        pending: [...pending.values()],
+        unlinked: [...unlinked.values()],
+    };
 }
 
 /**
- * Checks a pull request into a checked branch and reports the result. When the check
- * itself fails (an API error, a broken signatures file), the status says so and the
- * error is raised: the pull request is never left looking checked.
+ * Checks every open pull request into a checked branch sharing `headSha`, updates each
+ * pull request's own comment, and publishes the aggregated `license/cla` status for
+ * `headSha`. When the check itself fails (an API error, a broken signatures file), the
+ * status says so and the error is raised: the head is never left looking checked.
  */
-async function checkPull(github, repo, pull, defaultBranch, core, runUrl) {
-    if (!CHECKED_BASES.has(pull.base.ref)) {
-        core.info(`#${pull.number} targets ${pull.base.ref}: not checked`);
-        return null;
-    }
+async function checkHead(github, repo, headSha, defaultBranch, core, runUrl) {
+    const pulls = [];
     try {
-        const result = await evaluate(github, repo, pull);
-        const status = result.isStale ? null : await report(github, repo, pull, defaultBranch, result);
-        if (status) {
-            core.info(`#${pull.number} ${pull.head.sha}: ${status.state} - ${status.description}`);
-        } else {
-            core.info(`#${pull.number} moved on from ${pull.head.sha} (${pull.base.ref}): its newer run reports it`);
+        const open = await github.paginate(github.rest.pulls.list, { ...repo, state: 'open', per_page: 100 });
+        const matching = open.filter((pull) => pull.head.sha === headSha && CHECKED_BASES.has(pull.base.ref));
+        if (matching.length === 0) {
+            core.info(`No open pull request into a checked branch has the head ${headSha}: nothing to check`);
+            return null;
         }
-        return status;
+        for (const listed of matching) {
+            const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: listed.number });
+            if (pull.state === 'open' && pull.head.sha === headSha && CHECKED_BASES.has(pull.base.ref)) {
+                pulls.push(pull);
+            }
+        }
+        if (pulls.length === 0) {
+            core.info(`No open pull request into a checked branch has the head ${headSha} (moved on since): nothing to check`);
+            return null;
+        }
+        const evaluated = [];
+        for (const pull of pulls) {
+            const result = await evaluate(github, repo, pull);
+            if (!result.isStale) {
+                evaluated.push({ pull, result });
+            }
+        }
+        if (evaluated.length === 0) {
+            core.info(`Pull requests moved on from ${headSha}: their newer runs report them`);
+            return null;
+        }
+        const url = agreementUrl(repo, defaultBranch);
+        const active = [];
+        for (const entry of evaluated) {
+            if (!await isUnchanged(github, repo, entry.pull)) {
+                continue;
+            }
+            let result = await withCurrentSignatures(github, repo, entry.result);
+            let commentUrl = await writeComment(github, repo, entry.pull.number, result, url);
+            const latest = await withCurrentSignatures(github, repo, result);
+            if (latest.pending.length !== result.pending.length) {
+                result = latest;
+                commentUrl = await writeComment(github, repo, entry.pull.number, result, url);
+            }
+            if (!await isUnchanged(github, repo, entry.pull)) {
+                continue;
+            }
+            active.push({ pull: entry.pull, result, commentUrl });
+        }
+        if (active.length === 0) {
+            core.info(`Pull requests moved on from ${headSha}: their newer runs report them`);
+            return null;
+        }
+        const aggregated = aggregateResults(active.map((entry) => entry.result));
+        const { state, description } = statusOf(aggregated);
+        const failing = active.find((entry) => !isComplete(entry.result) && entry.commentUrl);
+        const thanked = active.find((entry) => entry.commentUrl);
+        const targetUrl = (state === 'failure' ? failing?.commentUrl : thanked?.commentUrl) ?? url;
+        await setStatus(github, repo, headSha, state, description, targetUrl);
+        const numbers = active.map((entry) => `#${entry.pull.number}`).join(', ');
+        core.info(`${numbers} ${headSha}: ${state} - ${description}`);
+        return { state, description };
     } catch (error) {
-        core.error(`#${pull.number}: the CLA check failed: ${error.message}`);
+        const subject = pulls.length > 0 ? pulls.map((pull) => `#${pull.number}`).join(', ') : headSha;
+        core.error(`${subject}: the CLA check failed: ${error.message}`);
         try {
-            await setStatus(github, repo, pull.head.sha, 'error', 'The CLA check failed: see the workflow run', runUrl);
+            await setStatus(github, repo, headSha, 'error', 'The CLA check failed: see the workflow run', runUrl);
         } catch (statusError) {
-            core.error(`#${pull.number}: the error status could not be set either: ${statusError.message}`);
+            core.error(`${subject}: the error status could not be set either: ${statusError.message}`);
         }
         throw error;
     }
@@ -418,41 +474,28 @@ function runUrlOf(context) {
 }
 
 /**
- * After the pull request trigger workflow ran: checks the pull request of its head
- * commit. A fork's pull request is not listed in the event, so it is looked up by its
- * head branch; it is read again whole (a listed one has no commit count) and verified
- * by its head commit and base.
+ * After the pull request trigger workflow ran: checks every open checked pull request
+ * sharing its head commit.
  */
 async function checkFromWorkflowRun({ github, context, core }) {
-    const repo = context.repo;
     const run = context.payload.workflow_run;
-    const defaultBranch = context.payload.repository.default_branch;
-    const candidates = (run.pull_requests ?? []).map((listed) => listed.number);
-    if (candidates.length === 0 && !run.head_repository) {
-        // A deleted fork: its pull request is checked again on its next comment or event.
-        core.info(`The head repository of ${run.head_sha} is gone: its pull request cannot be looked up`);
-        return [];
+    if (!run?.head_sha) {
+        core.info('No head SHA on the workflow run: nothing to check');
+        return null;
     }
-    if (candidates.length === 0 && run.head_branch) {
-        const listed = await github.paginate(github.rest.pulls.list, {
-            ...repo,
-            state: 'open',
-            head: `${run.head_repository.owner.login}:${run.head_branch}`,
-            per_page: 100,
-        });
-        candidates.push(...listed.filter((pull) => pull.head.sha === run.head_sha).map((pull) => pull.number));
+    return checkHead(github, context.repo, run.head_sha, context.payload.repository.default_branch, core, runUrlOf(context));
+}
+
+/**
+ * Checks a specific head commit from a serialized workflow job (such as the `check` job
+ * of `cla-sign.yml`).
+ */
+async function checkHeadFromRun({ github, context, core, headSha }) {
+    if (!headSha) {
+        core.info('No head SHA to check: nothing to do');
+        return null;
     }
-    const statuses = [];
-    for (const number of candidates) {
-        const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: number });
-        if (pull.state === 'open' && pull.head.sha === run.head_sha) {
-            statuses.push(await checkPull(github, repo, pull, defaultBranch, core, runUrlOf(context)));
-        }
-    }
-    if (statuses.length === 0) {
-        core.info(`No open pull request has the head ${run.head_sha} (pushed over since): nothing to check`);
-    }
-    return statuses;
+    return checkHead(github, context.repo, headSha, context.payload.repository.default_branch, core, runUrlOf(context));
 }
 
 /** Records the signature of the user (once; a concurrent write is retried). */
@@ -544,23 +587,24 @@ async function acknowledge(github, repo, comment, core) {
 /**
  * After a comment on a pull request: records the agreement of its author - when the
  * comment is the sentence, written (or edited) by that person, who is on the pull
- * request and has to agree - then checks the pull request again, and the person's
- * other open pull requests.
+ * request and has to agree - and returns the unique head SHAs to check (the pull
+ * request's head, and after a new agreement the person's other open checked pull
+ * requests). Runs without a concurrency limit so concurrent agreements are never dropped;
+ * the caller checks each returned head SHA in its per-head concurrency group.
  */
-async function signFromComment({ github, context, core }) {
+async function recordFromComment({ github, context, core }) {
     const repo = context.repo;
     const { comment, issue, sender } = context.payload;
     const defaultBranch = context.payload.repository.default_branch;
-    const runUrl = runUrlOf(context);
     // Someone with write access can edit another's comment: only the author's own words count.
     if (!issue.pull_request || !comment.user || isBot(comment.user) || sender?.id !== comment.user.id || !isSigningComment(comment.body)) {
         core.info('Not an agreement: nothing to do');
-        return null;
+        return [];
     }
     const { data: pull } = await github.rest.pulls.get({ ...repo, pull_number: issue.number });
     if (pull.state !== 'open' || !CHECKED_BASES.has(pull.base.ref)) {
         core.info(`#${pull.number} is not an open pull request into a checked branch`);
-        return null;
+        return [];
     }
     const { users, isTooLarge } = await participantsOf(github, repo, pull);
     const signer = users.find((user) => user.id === comment.user.id);
@@ -583,23 +627,41 @@ async function signFromComment({ github, context, core }) {
     } else {
         core.info(`${comment.user.login} is not on this pull request, or does not have to agree: not recorded`);
     }
-    const status = await checkPull(github, repo, pull, defaultBranch, core, runUrl);
+    const heads = new Set([pull.head.sha]);
     if (isRecorded) {
-        // One failing pull request does not keep the others from being checked.
-        const errors = [];
         for (const other of await otherPullsOf(github, repo, signer, pull.number)) {
-            try {
-                const { data: full } = await github.rest.pulls.get({ ...repo, pull_number: other.number });
-                await checkPull(github, repo, full, defaultBranch, core, runUrl);
-            } catch (error) {
-                errors.push(error);
-            }
-        }
-        if (errors.length > 0) {
-            throw errors[0];
+            heads.add(other.head.sha);
         }
     }
-    return status;
+    return [...heads].slice(0, MAX_MATRIX_HEADS);
+}
+
+/**
+ * Convenience wrapper that records an agreement and checks every affected head SHA in
+ * sequence.
+ */
+async function signFromComment({ github, context, core }) {
+    const heads = await recordFromComment({ github, context, core });
+    if (heads.length === 0) {
+        return null;
+    }
+    // One failing head does not keep the others from being checked.
+    const errors = [];
+    let primary = null;
+    for (const [index, headSha] of heads.entries()) {
+        try {
+            const status = await checkHeadFromRun({ github, context, core, headSha });
+            if (index === 0) {
+                primary = status;
+            }
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+    if (errors.length > 0) {
+        throw errors[0];
+    }
+    return primary;
 }
 
 module.exports = {
@@ -608,6 +670,8 @@ module.exports = {
     SENTENCE,
     STATUS_CONTEXT,
     checkFromWorkflowRun,
+    checkHeadFromRun,
     isSigningComment,
+    recordFromComment,
     signFromComment,
 };
