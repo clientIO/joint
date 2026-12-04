@@ -77,7 +77,11 @@ export function graphProjection<
 
   const graphChangesController = graphChanges({
     graph,
-    onChanges: ({ changes, isInsideBatch, deferCommit, isReset }) => {
+    onChanges: ({ changes, isInsideBatch, deferCommit, isReset, isViewMountChange }) => {
+      // A paper mounting a view re-reads the cell for the container, but the
+      // cell did not change: it must not reach the incremental change set, or
+      // every seeded cell is reported as added with the next real change.
+      const shouldReportAddsAndChanges = trackChanges && !isViewMountChange;
       // Elements removed in this batch — swept once after the loop for link
       // records they may have stranded.
       let removedElementIds: Set<CellId> | undefined;
@@ -100,7 +104,7 @@ export function graphProjection<
             }
             const isAdd = type === 'add';
             const record = writeCellToContainer(cells, cell);
-            if (trackChanges) {
+            if (shouldReportAddsAndChanges) {
               if (isAdd) added!.set(id, record);
               else changed!.set(id, record);
             }
