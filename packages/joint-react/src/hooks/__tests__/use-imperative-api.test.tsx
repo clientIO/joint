@@ -56,7 +56,27 @@ describe('useImperativeApi', () => {
     expect(created).not.toBeNull();
     expect(onReadyChange).toHaveBeenCalledWith(true, expect.any(Object));
     unmount();
+    // Disposal is deferred to a microtask so a StrictMode replay or a Fast
+    // Refresh, which reconnect in the same pass, keep the instance.
+    expect(created?.disposed()).toBe(false);
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(created?.disposed()).toBe(true);
+  });
+
+  it('keeps the single instance it created through the StrictMode replay', async () => {
+    const onLoad = jest.fn(makeInstance);
+    const { result } = renderHook(() => useImperativeApi({ onLoad }, []), {
+      reactStrictMode: true,
+    });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    expect(result.current.ref.current?.disposed()).toBe(false);
+    expect(result.current.instance).toBe(result.current.ref.current);
   });
 
   it('isDisabled=true after mount tears down and notifies not-ready (lines 129–130)', async () => {
