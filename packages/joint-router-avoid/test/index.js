@@ -1112,3 +1112,81 @@ QUnit.module('idle after incremental changes (main thread)', () => {
         assert.equal(idleCount, 1, 'idle fired for the link removal');
     });
 });
+
+QUnit.module('nudging options', () => {
+    // Three links leave one port on the right of `source` for three targets
+    // stacked on the right: the top and bottom links share the first
+    // segment with the middle (straight) one, then turn away from it.
+    async function routePortFan(options) {
+        const graph = new joint.dia.Graph();
+        const size = { width: 100, height: 100 };
+        const groups = { out: { position: 'right' }, in: { position: 'left' }};
+        const source = new joint.shapes.standard.Rectangle({
+            position: { x: 0, y: 200 },
+            size,
+            ports: { groups, items: [{ id: 'out', group: 'out' }] }
+        });
+        const targets = [0, 200, 400].map((y) => new joint.shapes.standard.Rectangle({
+            position: { x: 400, y },
+            size,
+            ports: { groups, items: [{ id: 'in', group: 'in' }] }
+        }));
+        const links = targets.map((target) => new joint.shapes.standard.Link({
+            source: { id: source.id, port: 'out' },
+            target: { id: target.id, port: 'in' }
+        }));
+        graph.resetCells([source, ...targets, ...links]);
+
+        const routerService = await joint.routers.avoid.initAvoidRouter(graph, options);
+        routerService.routeAllSync();
+        routerService.destroy();
+        return links;
+    }
+
+    // The offset of a link end from its port, as applied by the router.
+    function endOffset(end) {
+        const { dx, dy } = end.anchor.args;
+        return Math.hypot(dx, dy);
+    }
+
+    function areAllEndsOnPorts(links) {
+        return links.every((link) => endOffset(link.source()) < 1e-6 && endOffset(link.target()) < 1e-6);
+    }
+
+    QUnit.test('by default, links sharing a port are moved off it', async assert => {
+        const links = await routePortFan({});
+
+        assert.notOk(areAllEndsOnPorts(links));
+        assert.ok(links.some((link) => endOffset(link.source()) > 1));
+    });
+
+    QUnit.test('nudgeOrthogonalSegmentsConnectedToShapes: false keeps every link end on its port', async assert => {
+        const links = await routePortFan({ nudgeOrthogonalSegmentsConnectedToShapes: false });
+
+        assert.ok(areAllEndsOnPorts(links));
+        // The turning links leave the port along the middle link's line.
+        assert.equal(Math.round(links[0].vertices()[0].y), 250);
+        assert.equal(Math.round(links[2].vertices()[0].y), 250);
+    });
+
+    QUnit.test('nudgeSharedPathsWithCommonEndPoint: false keeps every link end on its port', async assert => {
+        const links = await routePortFan({ nudgeSharedPathsWithCommonEndPoint: false });
+
+        assert.ok(areAllEndsOnPorts(links));
+        // The turning links leave the port along the middle link's line.
+        assert.equal(Math.round(links[0].vertices()[0].y), 250);
+        assert.equal(Math.round(links[2].vertices()[0].y), 250);
+    });
+
+    QUnit.test('nudgeOrthogonalTouchingColinearSegments: true moves apart the turns of links sharing a port', async assert => {
+        const [defaultTop, , defaultBottom] = await routePortFan({ nudgeOrthogonalSegmentsConnectedToShapes: false });
+        assert.equal(defaultTop.vertices()[0].x, defaultBottom.vertices()[0].x);
+
+        const [top, , bottom] = await routePortFan({
+            nudgeOrthogonalSegmentsConnectedToShapes: false,
+            nudgeOrthogonalTouchingColinearSegments: true
+        });
+        assert.ok(areAllEndsOnPorts([top, bottom]));
+        assert.notEqual(top.vertices()[0].x, bottom.vertices()[0].x);
+    });
+});

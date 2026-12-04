@@ -66,6 +66,10 @@ Loads the module (via `loadAvoidRouter()`, if needed) and creates a `RouterServi
 interface InitAvoidOptions {
     shapeBufferDistance?: number;  // Default: 10 - spacing added around shapes when computing obstacles, and used as the fallback route's margin around elements
     idealNudgingDistance?: number; // Default: 5 - spacing used to nudge apart overlapping connector segments
+    // libavoid routing options, applied to the whole graph (see "Links attached to ports" below)
+    nudgeOrthogonalSegmentsConnectedToShapes?: boolean; // Default: true - nudge apart the final segments of links, moving their ends off their ports along the element's side
+    nudgeSharedPathsWithCommonEndPoint?: boolean;       // Default: true - nudge apart links sharing an end along the path they share
+    nudgeOrthogonalTouchingColinearSegments?: boolean;  // Default: false - nudge apart collinear segments that only touch at their ends
     worker?: boolean | WorkerOptions; // Default: false - run libavoid inside a Web Worker instead of the main thread; pass an object to configure the Worker
     libavoidFilePath?: string;     // Forwarded to loadAvoidRouter()
     trackLink?: (params: { link: dia.Link }) => boolean;          // Which links to route; return false to exclude one. Default: all
@@ -86,6 +90,17 @@ interface InitAvoidOptions {
 interface WorkerOptions {
     debounceTime?: number; // Default: 100 - ms the Worker waits after the last received change before recomputing routes in a single batch; 0 applies every change immediately
 }
+```
+
+#### Links attached to ports
+
+By default, libavoid nudges apart links that share a port, and moves their ends off the port, a few pixels along the element's side. For diagrams where every link must start and end on its port (e.g. schematics or wiring diagrams), turn that off:
+
+```ts
+initAvoidRouter(graph, {
+    nudgeOrthogonalSegmentsConnectedToShapes: false, // keep every link end on its port
+    nudgeSharedPathsWithCommonEndPoint: false        // links sharing a port leave it as one line and branch where their routes diverge
+});
 ```
 
 ### `RouterService` (returned by `initAvoidRouter()`)
