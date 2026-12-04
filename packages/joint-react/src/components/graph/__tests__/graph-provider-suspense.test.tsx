@@ -193,6 +193,18 @@ function Diagram({
   );
 }
 
+/** A diagram whose cells live in React state, mirrored back through `onCellsChange`. */
+function ControlledCellsDiagram({ connection }: Readonly<{ connection: Connection }>) {
+  const [cells, setCells] = useState<readonly CellRecord[]>(INITIAL_CELLS);
+  return (
+    <GraphProvider cells={cells} onCellsChange={setCells}>
+      <GraphCapture onGraph={captureGraph} />
+      <Paper style={PAPER_STYLE} />
+      <Presence connection={connection} />
+    </GraphProvider>
+  );
+}
+
 function renderTree(container: HTMLElement, ui: ReactNode, isStrict: boolean): Root {
   const root = createRoot(container);
   const tree = (
@@ -426,6 +438,33 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
     // Removal order follows the graph's events; the ids are what matters.
     expect(new Set(change.removed)).toEqual(new Set(expected.removed));
   });
+
+  it.each(STRICT_MODES)(
+    'keeps a cell added while hidden in controlled mode, without removing it on reveal (StrictMode %s)',
+    async (isStrict) => {
+      const connection = createConnection();
+      root = renderTree(container, <ControlledCellsDiagram connection={connection} />, isStrict);
+      await waitForDiagram(container);
+      const graph = capturedGraph;
+      if (!graph) throw new Error('The diagram did not mount');
+
+      connection.disconnect();
+      await waitUntil(() => query(container, 'fallback') !== null, 'the fallback is shown');
+      const removedIds: string[] = [];
+      graph.on('remove', (cell: dia.Cell) => removedIds.push(String(cell.id)));
+      graph.addCell({ ...HIDDEN_CELL, id: 'x' });
+      const cellAddedWhileHidden = graph.getCell('x');
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
+      connection.connect();
+      await waitForDiagram(container);
+      await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL));
+
+      // The parent got the cell through `onCellsChange`; the old `cells` prop
+      // must not be written back over it first.
+      expect(removedIds).toEqual([]);
+      expect(graph.getCell('x')).toBe(cellAddedWhileHidden);
+    }
+  );
 
   it('reports nothing once shown when a cell was added and removed while hidden', async () => {
     const connection = createConnection();

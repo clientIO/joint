@@ -182,6 +182,12 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
   // controlled cells into the graph, so a provider swapped in on the same graph
   // is left alone.
   const isAttachedRef = useRef(false);
+  // The controlled `cells` last written into the graph, and the store they were
+  // written through. Re-applying the same array on a re-run of the wiring effect
+  // (a StrictMode replay, a new callback identity) would write it over edits the
+  // parent was just told about through `onCellsChange`.
+  const lastAppliedCellsRef = useRef<typeof cells>(undefined);
+  const appliedStoreRef = useRef<GraphStore<ElementJSONInit, LinkJSONInit> | null>(null);
   // Cell changes the store reported while the provider was hidden, delivered
   // once it is shown again. An unmounted provider drops them with its refs.
   const hiddenChangesRef = useRef<IncrementalCellsChange | null>(null);
@@ -232,6 +238,11 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
     // destroyed one (its state lands next render) while `ref` already holds the
     // new one: skip, the re-render wires the live store.
     if (!instance || instance !== ref.current) return;
+    const applyCells = (cellsToApply: NonNullable<typeof cells>) => {
+      instance.applyControlled(cellsToApply);
+      appliedStoreRef.current = instance;
+      lastAppliedCellsRef.current = cellsToApply;
+    };
     const deliverChanges = (changeSet: IncrementalCellsChange) => {
       onIncrementalCellsChange?.(changeSet);
       if (onCellsChange) {
@@ -239,7 +250,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
         return;
       }
       if (isControlled) {
-        instance.applyControlled(cells);
+        applyCells(cells ?? []);
       }
     };
     instance.setOnIncrementalCellsChange((changeSet) => {
@@ -256,8 +267,11 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
       hiddenChangesRef.current = null;
       if (hasAnyCellChange(hiddenChanges)) deliverChanges(hiddenChanges);
     }
-    if (isControlled) {
-      instance.applyControlled(cells ?? []);
+    // A re-created store has seen none of the controlled cells.
+    const hasAppliedCells =
+      appliedStoreRef.current === instance && lastAppliedCellsRef.current === cells;
+    if (isControlled && !hasAppliedCells) {
+      applyCells(cells ?? []);
     }
   }, [instance, onIncrementalCellsChange, onCellsChange, ref, isControlled, cells]);
 
