@@ -13,6 +13,7 @@
 import React, { Component, StrictMode, Suspense, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { dia } from '@joint/core';
 import { GraphProvider } from '../graph-provider';
 import { Paper } from '../../paper/paper';
@@ -33,6 +34,8 @@ const HIDDEN_CELL = {
 } as const;
 const SETTLE_TIMEOUT = 3000;
 const POLL_INTERVAL = 10;
+const SETTLE_DELAY = 50;
+const FLUSH_PROPERTY = 'data/isReportFlushed';
 
 const INITIAL_CELLS: readonly CellRecord[] = [
   { id: 'a', type: 'element', position: { x: 0, y: 0 }, size: { width: 40, height: 40 } },
@@ -59,6 +62,12 @@ function reportChange({ added, changed, removed }: IncrementalCellsChange) {
     changed: [...changed.keys()].map(String),
     removed: [...removed].map(String),
   });
+}
+
+/** The papers the `<Paper>` ref was set to, in order. */
+const exposedPapers: dia.Paper[] = [];
+function recordExposedPaper(paper: dia.Paper | null) {
+  if (paper) exposedPapers.push(paper);
 }
 
 /** A suspense resource that can go pending again after it resolved once. */
@@ -160,6 +169,7 @@ interface DiagramProps {
   readonly onGraph?: (graph: dia.Graph) => void;
   readonly graph?: dia.Graph;
   readonly onIncrementalCellsChange?: (change: IncrementalCellsChange) => void;
+  readonly paperRef?: React.Ref<dia.Paper>;
 }
 
 function Diagram({
@@ -168,6 +178,7 @@ function Diagram({
   onGraph,
   graph,
   onIncrementalCellsChange,
+  paperRef,
 }: Readonly<DiagramProps>) {
   const presence = <Presence connection={connection} />;
   const capture = onGraph ? <GraphCapture onGraph={onGraph} /> : null;
@@ -179,7 +190,9 @@ function Diagram({
     return (
       <GraphProvider {...providerProps}>
         {capture}
-        <Paper style={PAPER_STYLE}>{presence}</Paper>
+        <Paper style={PAPER_STYLE} ref={paperRef}>
+          {presence}
+        </Paper>
       </GraphProvider>
     );
   }
@@ -187,7 +200,7 @@ function Diagram({
     <GraphProvider {...providerProps}>
       {capture}
       {placement === 'before-paper' && presence}
-      <Paper style={PAPER_STYLE} />
+      <Paper style={PAPER_STYLE} ref={paperRef} />
       {placement === 'after-paper' && presence}
     </GraphProvider>
   );
@@ -229,9 +242,22 @@ function query(container: HTMLElement, testId: string) {
   return container.querySelector(`[data-testid="${testId}"]`);
 }
 
+/** Waits long enough for passive effects and the paper's async render to flush. */
+function settle() {
+  return new Promise((resolve) => setTimeout(resolve, SETTLE_DELAY));
+}
+
 /** Whether React hid the node (`<Activity>` and Suspense hide with `display: none`). */
 function isHidden(node: Element | null) {
   return node instanceof HTMLElement && node.style.display === 'none';
+}
+
+/**
+ * Whether the node is no longer shown: hidden, or removed — a provider hidden
+ * by an `<Activity>` disposes its store and renders nothing until it is shown.
+ */
+function isGone(node: Element | null) {
+  return node === null || isHidden(node);
 }
 
 function errorText(container: HTMLElement) {
@@ -249,6 +275,18 @@ async function waitForDiagram(container: HTMLElement) {
     'the diagram and presence are shown'
   );
   expect(errorText(container)).toBeNull();
+}
+
+/**
+ * Starts the report log from a mounted diagram. The cells the paper mounted are
+ * reported together with the first change (#3642), so a throwaway edit flushes
+ * them, and its report is dropped.
+ * @param graph - The mounted diagram's graph.
+ */
+async function clearReportedChanges(graph: dia.Graph) {
+  graph.getCell('a').prop(FLUSH_PROPERTY, true);
+  await waitUntil(() => reportedChanges.length > 0, 'the throwaway edit is reported');
+  reportedChanges.length = 0;
 }
 
 /** Number of event handlers bound on the graph (Backbone-style `_events` registry). */
@@ -284,6 +322,7 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
   beforeEach(() => {
     capturedGraph = null;
     capturedStore = null;
+    exposedPapers.length = 0;
     previousActEnvironment = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', false);
     container = document.createElement('div');
@@ -360,7 +399,7 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
       await waitForDiagram(container);
       const graph = capturedGraph;
       if (!graph) throw new Error('The diagram did not mount');
-      reportedChanges.length = 0;
+      await clearReportedChanges(graph);
 
       connection.disconnect();
       await waitUntil(() => query(container, 'fallback') !== null, 'the fallback is shown');
@@ -419,7 +458,7 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
     await waitForDiagram(container);
     const graph = capturedGraph;
     if (!graph) throw new Error('The diagram did not mount');
-    reportedChanges.length = 0;
+    await clearReportedChanges(graph);
 
     connection.disconnect();
     await waitUntil(() => query(container, 'fallback') !== null, 'the fallback is shown');
@@ -481,7 +520,7 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
     await waitForDiagram(container);
     const graph = capturedGraph;
     if (!graph) throw new Error('The diagram did not mount');
-    reportedChanges.length = 0;
+    await clearReportedChanges(graph);
 
     connection.disconnect();
     await waitUntil(() => query(container, 'fallback') !== null, 'the fallback is shown');
@@ -514,7 +553,7 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
       graphBeforeHide?.getCell('a').set('position', MOVED_POSITION);
 
       setIsDiagramVisible(false);
-      await waitUntil(() => isHidden(query(container, 'presence')), 'the diagram is hidden');
+      await waitUntil(() => isGone(query(container, 'presence')), 'the diagram is hidden');
       setIsDiagramVisible(true);
       await waitForDiagram(container);
 
@@ -522,6 +561,67 @@ describe('GraphProvider inside a Suspense boundary that suspends again', () => {
       expect(capturedGraph?.getCell('a').get('position')).toEqual(MOVED_POSITION);
     }
   );
+
+  itWithActivity.each(STRICT_MODES)(
+    'keeps the controlled cells when an <Activity> hides and shows it (StrictMode %s)',
+    async (isStrict) => {
+      const connection = createConnection();
+      root = renderTree(
+        container,
+        <ActivityHost>
+          <ControlledCellsDiagram connection={connection} />
+        </ActivityHost>,
+        isStrict
+      );
+      await waitForDiagram(container);
+      capturedGraph?.getCell('a').set('position', MOVED_POSITION);
+      // The parent receives the move through `onCellsChange` before the hide.
+      await settle();
+
+      // eslint-disable-next-line @eslint-react/dom/no-flush-sync -- commits the hide synchronously
+      flushSync(() => setIsDiagramVisible(false));
+      await Promise.resolve();
+      // eslint-disable-next-line @eslint-react/dom/no-flush-sync -- shows before the hidden re-render
+      flushSync(() => setIsDiagramVisible(true));
+      await waitForDiagram(container);
+      await settle();
+
+      const graph = capturedGraph;
+      expect(new Set(graph?.getCells().map((cell) => cell.id))).toEqual(new Set(['a', 'b', 'l']));
+      expect(graph?.getCell('a').get('position')).toEqual(MOVED_POSITION);
+    }
+  );
+
+  // Without StrictMode: its replay registers a second paper on the live store
+  // anyway, so the count would not tell the stale registration apart.
+  itWithActivity('exposes only the live paper when an <Activity> shows it again', async () => {
+    const connection = createConnection();
+    root = renderTree(
+      container,
+      <ActivityHost>
+        <Diagram placement="after-paper" connection={connection} paperRef={recordExposedPaper} />
+      </ActivityHost>,
+      false
+    );
+    await waitForDiagram(container);
+    const exposedCountOnMount = exposedPapers.length;
+
+    // A quick hide and show, as a user toggling a tab: the store is disposed
+    // (sync-lane passive cleanups, then the microtask), and the show commits
+    // before React re-renders the hidden tree.
+    // eslint-disable-next-line @eslint-react/dom/no-flush-sync -- commits the hide synchronously
+    flushSync(() => setIsDiagramVisible(false));
+    await Promise.resolve();
+    // eslint-disable-next-line @eslint-react/dom/no-flush-sync -- shows before the hidden re-render
+    flushSync(() => setIsDiagramVisible(true));
+    await waitForDiagram(container);
+    await settle();
+
+    // Never a paper registered on the store the hide disposed.
+    const papersOnShow = [...new Set(exposedPapers.slice(exposedCountOnMount))];
+    expect(papersOnShow).toHaveLength(1);
+    expect(papersOnShow[0]?.svg.isConnected).toBe(true);
+  });
 
   it('still disconnects from an external graph when the provider unmounts', async () => {
     const connection = createConnection();

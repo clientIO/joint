@@ -176,11 +176,11 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
   // here — as it is, so the user's runtime edits stay.
   const seededGraphRef = useRef<dia.Graph | null>(null);
   // False from the moment the provider is hidden or unmounted. The store
-  // outlives that (a hide keeps it; an unmount disposes it only in the passive
-  // phase, see `useImperativeApi`) and keeps listening to the graph. Until the
-  // provider is shown again, its callbacks are not called and it writes no
-  // controlled cells into the graph, so a provider swapped in on the same graph
-  // is left alone.
+  // outlives that (a Suspense hide keeps it; an `<Activity>` hide or an unmount
+  // disposes it only in the passive phase, see `useImperativeApi`) and keeps
+  // listening to the graph. Until the provider is shown again, its callbacks
+  // are not called and it writes no controlled cells into the graph, so a
+  // provider swapped in on the same graph is left alone.
   const isAttachedRef = useRef(false);
   // The controlled `cells` last written into the graph, and the store they were
   // written through. Re-applying the same array on a re-run of the wiring effect
@@ -198,7 +198,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
     };
   }, []);
 
-  const { instance, ref } = useImperativeApi<GraphStore<ElementJSONInit, LinkJSONInit>>(
+  const { instance } = useImperativeApi<GraphStore<ElementJSONInit, LinkJSONInit>>(
     {
       onLoad() {
         const seededGraph = seededGraphRef.current;
@@ -234,10 +234,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
   // the fresh instance must be re-wired and, in controlled mode, re-synced
   // from the current `cells`.
   useLayoutEffect(() => {
-    // In the commit that re-creates the store, `instance` is still the
-    // destroyed one (its state lands next render) while `ref` already holds the
-    // new one: skip, the re-render wires the live store.
-    if (!instance || instance !== ref.current) return;
+    if (!instance) return;
     const applyCells = (cellsToApply: NonNullable<typeof cells>) => {
       instance.applyControlled(cellsToApply);
       appliedStoreRef.current = instance;
@@ -273,7 +270,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
     if (isControlled && !hasAppliedCells) {
       applyCells(cells ?? []);
     }
-  }, [instance, onIncrementalCellsChange, onCellsChange, ref, isControlled, cells]);
+  }, [instance, onIncrementalCellsChange, onCellsChange, isControlled, cells]);
 
   if (!instance) {
     return null;

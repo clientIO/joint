@@ -172,12 +172,17 @@ export function useImperativeApi<Instance, InstanceSelector = Instance>(
   // Suspense reveal too) and a Fast Refresh disconnect and reconnect this effect
   // in one synchronous pass: the deferred check sees it reconnected and keeps
   // the instance, so consumers never move to a replacement mid-life.
+  // An `<Activity>` hide disconnects it too, while the component stays mounted:
+  // the state is cleared with the instance so consumers stop rendering against
+  // the destroyed one, and the load effect creates a new one on show.
   useEffect(() => {
     isPassiveEffectConnectedRef.current = true;
     return () => {
       isPassiveEffectConnectedRef.current = false;
       queueMicrotask(() => {
-        if (!isPassiveEffectConnectedRef.current) disposeCurrentInstance();
+        if (isPassiveEffectConnectedRef.current) return;
+        disposeCurrentInstance();
+        setInstanceState(null);
       });
     };
   }, []);

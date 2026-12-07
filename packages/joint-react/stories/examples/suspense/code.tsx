@@ -30,7 +30,7 @@ const initialCells: ReadonlyArray<CellRecord<{ readonly label: string }>> = [
 ];
 
 /**
- * A suspense resource like a collaboration room's presence: while it is not
+ * A suspense resource, like a live connection: while it is not
  * connected, a component that reads it suspends. It can go pending again after
  * it connected once — which hides the diagram below the Suspense boundary.
  */
@@ -70,7 +70,7 @@ function createConnection() {
 
 const connection = createConnection();
 
-/** Reads the connection like a suspense presence hook (e.g. `useOthers`). */
+/** Reads the connection like a hook that suspends while it reconnects. */
 function Presence() {
   useSyncExternalStore(connection.subscribe, connection.getVersion);
   connection.read();
@@ -109,7 +109,7 @@ export default function App() {
         </button>
         <span className="text-sm">
           Move an element, drop the connection, reconnect: the diagram comes back with your
-          moves. The first move reports only that element, not the initial cells.
+          moves.
         </span>
       </div>
       <Suspense fallback={<div style={PAPER_STYLE}>Connecting…</div>}>

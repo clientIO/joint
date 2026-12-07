@@ -242,6 +242,7 @@ export function useCreatePortalPaper(
 
   // Subscribe to paper version to trigger re-renders on view mount/unmount changes
   const version = useInternalData(selectPaperVersion);
+  const { addPaper } = useGraphStore();
   const paperStore = usePaperStore(id);
   const { paper } = paperStore ?? {};
 
@@ -312,7 +313,7 @@ export function useCreatePortalPaper(
   useLayoutEffect(() => {
     const hostElementForCreation = nodeRef?.current;
 
-    const { paperStore, remove } = graphStore.addPaper(id, {
+    const { paperStore, remove } = addPaper(id, {
       paperOptions: {
         ...paperOptions,
         id,
@@ -358,18 +359,12 @@ export function useCreatePortalPaper(
 
     return () => {
       paperRef.current = null;
-      // A re-registered paper is a new instance: `onReady` fires for it again.
-      isReadyNotifiedRef.current = false;
 
       remove();
     };
-    // One paper store per (graph store, paper id); the remaining options are
-    // intentionally captured only on (re-)registration and pushed later by the
-    // update effect below. Keyed on the store itself: a Paper that stays mounted
-    // while its GraphProvider re-creates the store (an `<Activity>` that hides
-    // and shows it) must re-register on the new one or the canvas goes blank.
+    // We intentionally create paper store only once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphStore, id]);
+  }, []);
 
   useLayoutEffect(() => {
     if (!paper) {
@@ -377,16 +372,11 @@ export function useCreatePortalPaper(
       return;
     }
 
-    // In the commit that re-registers the paper, `paper` is still the removed
-    // one (its store snapshot lands next render) while `paperRef` already holds
-    // the replacement. Unfreezing a removed paper throws, so act on the live
-    // one; the re-render runs this again.
-    const livePaper = paperRef.current ?? paper;
     if (onReady && !isReadyNotifiedRef.current) {
       isReadyNotifiedRef.current = true;
-      onReady(livePaper);
+      onReady(paper);
     }
-    livePaper.unfreeze();
+    paper.unfreeze();
   }, [nodeRef, onReady, paper]);
 
   useEffect(() => {
