@@ -58,6 +58,12 @@ interface OnChangeOptions {
    * (a `reset` emits no per-cell `remove` events for the cells it drops).
    */
   readonly isReset?: boolean;
+  /**
+   * The changes come from a paper mounting or unmounting views (or re-reading
+   * link geometry after a render), not from the cells: the container re-reads
+   * them, but they are not cell changes to report.
+   */
+  readonly isViewMountChange?: boolean;
 }
 
 interface Options {
@@ -188,7 +194,12 @@ export function graphChanges(options: Options) {
   );
 
   controller.listenTo(graph, LAYOUT_UPDATE_EVENT, ({ changes: layoutChanges }) => {
-    onChanges({ changes: layoutChanges, isInsideBatch: true, deferCommit: isDeferring() });
+    onChanges({
+      changes: layoutChanges,
+      isInsideBatch: true,
+      deferCommit: isDeferring(),
+      isViewMountChange: true,
+    });
   });
 
   // Always-on batch tracking. A batch flagged with DEFER_COMMIT_BATCH_OPTION
