@@ -22,17 +22,25 @@ export const Link = Cell.extend({
             // builtin default markup:
             // used if neither defaultLabel.markup
             // nor label.markup is set
+            // `body` and `label` match the standard shapes, the `rect` and `text`
+            // group selectors keep the original names working
             markup: [
                 {
                     tagName: 'rect',
-                    selector: 'rect' // faster than tagName CSS selector
+                    selector: 'body',
+                    groupSelector: 'rect'
                 }, {
                     tagName: 'text',
-                    selector: 'text' // faster than tagName CSS selector
+                    selector: 'label',
+                    groupSelector: 'text'
                 }
             ],
             // builtin default attributes:
             // applied only if builtin default markup is used
+            // keyed by the group selectors on purpose: the attributes of a unique
+            // selector win over the ones of a group selector, so the user's `label`
+            // and `body` attributes override these, while the user's `text` and
+            // `rect` attributes are merged with them
             attrs: {
                 text: {
                     fill: '#000000',
@@ -42,7 +50,7 @@ export const Link = Cell.extend({
                     pointerEvents: 'none'
                 },
                 rect: {
-                    ref: 'text',
+                    ref: 'label',
                     fill: '#ffffff',
                     rx: 3,
                     ry: 3,
