@@ -16,6 +16,7 @@ function setup() {
     graph,
     onChanges,
   });
+  controller.connect();
   return { graph, onChanges, controller };
 }
 

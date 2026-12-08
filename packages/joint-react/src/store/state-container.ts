@@ -43,6 +43,8 @@ export interface Container<Cell extends AnyCellRecord> extends ReadonlyContainer
   delete: (id: CellId) => void;
   reset: (next: readonly Cell[]) => void;
   commitChanges: () => void;
+  /** Wakes every subscriber, whether or not its record changed. */
+  notify: () => void;
 }
 
 /**
@@ -188,6 +190,14 @@ export function createContainer<Cell extends AnyCellRecord>(): Container<Cell> {
       for (const listener of fullListeners) listener();
 
       changes = [];
+    },
+    notify() {
+      // A reader of many cells subscribes the same listener once per id.
+      const uniqueListeners = new Set([...sizeListeners, ...fullListeners]);
+      for (const listenersForId of listeners.values()) {
+        for (const listener of listenersForId) uniqueListeners.add(listener);
+      }
+      for (const listener of uniqueListeners) listener();
     },
     subscribe(id: CellId, listener: () => void) {
       let listenersForId = listeners.get(id);

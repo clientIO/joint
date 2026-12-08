@@ -50,7 +50,7 @@ export interface GraphStoreInternalSnapshot {
 /**
  * Options for constructing a {@link GraphStore}: an optional existing `dia.Graph`,
  * cell namespace/model overrides, the auto-size origin, and `initialCells` used to
- * seed the graph once on creation.
+ * seed the graph once, on the first connect.
  * @group Types
  */
 export interface GraphStoreOptions<
@@ -71,6 +71,9 @@ export interface GraphStoreOptions<
 
 /**
  * Central store for managing graph state, synchronization, and paper instances.
+ *
+ * Creating one has no side effects, so it can be created during render: it
+ * listens to its graph only while connected (see {@link GraphStore.connect}).
  */
 export class GraphStore<
   Element extends ElementJSONInit = ElementJSONInit,
@@ -85,6 +88,8 @@ export class GraphStore<
   public features: Record<string, Feature> = {};
 
   private onIncrementalCellsChange?: OnIncrementalCellsChange<Element, Link>;
+  /** Whether the initial cells were already written into the graph. */
+  private isSeeded = false;
 
   constructor(public readonly config: GraphStoreOptions<Element, Link>) {
     const {
@@ -92,7 +97,6 @@ export class GraphStore<
       cellNamespace = DEFAULT_CELL_NAMESPACE,
       graph,
       autoSizeOrigin = 'top-left',
-      initialCells,
     } = config;
 
     this.graph =
@@ -120,27 +124,47 @@ export class GraphStore<
         this.onIncrementalCellsChange?.(changes);
       },
     });
-    // Before the seed below, so the seed cells are tracked.
     this.measurement = createMeasurement({
       graph: this.graph,
       autoSizeOrigin,
       paperStores: this.paperStores,
     });
 
-    if (initialCells && initialCells.length > 0) {
-      // Replace existing graph state with the seed cells. The graph-changes
-      // listener handles `reset` synchronously and populates the cells
-      // container — no manual `syncFromGraph` needed.
-      const models = initialCells.map((cell) => cellInputToModel(cell, this.graph));
-      this.graph.resetCells(models);
-    } else if (this.graph.getCells().length > 0) {
-      // External graph already has cells — populate the cells container
-      // directly without calling resetCells(). resetCells() would destroy
-      // and recreate all paper element views, breaking external references
-      // (e.g. stencil drag's cloneView).
+    // Read what an external graph holds. The initial cells are written on the
+    // first connect, from an effect: a render React discards builds nothing.
+    this.graphProjection.syncFromGraph();
+  }
+
+  /** Replaces the graph's cells with `initialCells`. */
+  private seedInitialCells() {
+    const { initialCells } = this.config;
+    if (!initialCells || initialCells.length === 0) return;
+    this.graph.resetCells(initialCells.map((cell) => cellInputToModel(cell, this.graph)));
+  }
+
+  /**
+   * Starts following the graph: its changes reach the cells, the measuring and
+   * `onIncrementalCellsChange` from now on. The first connect writes the
+   * initial cells; a later one catches up with what changed while nothing
+   * listened. `<GraphProvider>` connects the store it renders from
+   * a layout effect, so a store hidden by `<Suspense>` or `<Activity>` stops
+   * listening and catches up when it is shown again.
+   * @returns Stops following the graph.
+   */
+  public connect = (): (() => void) => {
+    if (!this.isSeeded) {
+      // Before anything listens: the seed is the starting point, not a change.
+      this.isSeeded = true;
+      this.seedInitialCells();
       this.graphProjection.syncFromGraph();
     }
-  }
+    const disconnectProjection = this.graphProjection.connect();
+    const disconnectMeasurement = this.measurement.connect();
+    return () => {
+      disconnectMeasurement();
+      disconnectProjection();
+    };
+  };
 
   public setOnIncrementalCellsChange = (callback: OnIncrementalCellsChange<Element, Link>) => {
     this.onIncrementalCellsChange = callback;
