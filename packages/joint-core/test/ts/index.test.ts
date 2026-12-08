@@ -162,6 +162,10 @@ cylinder.set('z', (cylinder.attributes.z || 0) + 1);
 
 class CustomLinkView extends joint.dia.LinkView {
 
+    getBodyNode(): Element | null {
+        const node = this.selectors.body;
+        return Array.isArray(node) ? null : node;
+    }
 }
 
 const paper = new joint.dia.Paper({
@@ -176,6 +180,18 @@ const paper = new joint.dia.Paper({
     },
     linkView: CustomLinkView
 });
+
+new joint.dia.Paper({
+    async: true,
+    viewManagement: {
+        lazyInitialize: true,
+        initializeUnmounted: true,
+        disposeHidden: true
+    }
+});
+
+paper.prioritizeCellViewMount(rectangle);
+paper.prioritizeCellViewUnmount(rectangle.id);
 
 paper.fitToContent({ padding: { top: 10  }, allowNewOrigin: false });
 
