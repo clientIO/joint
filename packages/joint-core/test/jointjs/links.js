@@ -654,12 +654,12 @@ QUnit.module('links', function(hooks) {
                     const linkView = link.findView(this.paper);
                     return {
                         textNode: linkView.findLabelNode(0, 'label'),
-                        rectNode: linkView.findLabelNode(0, 'body')
+                        rectNode: linkView.findLabelNode(0, 'background')
                     };
                 };
             });
 
-            QUnit.test('`label` and `body` select the same nodes as `text` and `rect`', function(assert) {
+            QUnit.test('`label` and `background` select the same nodes as `text` and `rect`', function(assert) {
                 const link = new joint.shapes.standard.Link({
                     source: { x: 100, y: 100 },
                     target: { x: 400, y: 100 },
@@ -672,11 +672,11 @@ QUnit.module('links', function(hooks) {
                 assert.ok(textNode instanceof SVGTextElement);
                 assert.ok(rectNode instanceof SVGRectElement);
                 assert.equal(linkView.findLabelNode(0, 'label'), textNode);
-                assert.equal(linkView.findLabelNode(0, 'body'), rectNode);
+                assert.equal(linkView.findLabelNode(0, 'background'), rectNode);
             });
 
-            QUnit.test('`label` and `text` both set the text, `body` and `rect` both set the background', function(assert) {
-                let nodes = this.addLinkWithLabel({ label: { text: 'unique' }, body: { fill: 'red' }});
+            QUnit.test('`label` and `text` both set the text, `background` and `rect` both set the background', function(assert) {
+                let nodes = this.addLinkWithLabel({ label: { text: 'unique' }, background: { fill: 'red' }});
                 assert.equal(nodes.textNode.textContent, 'unique');
                 assert.equal(nodes.rectNode.getAttribute('fill'), 'red');
 
@@ -685,22 +685,22 @@ QUnit.module('links', function(hooks) {
                 assert.equal(nodes.rectNode.getAttribute('fill'), 'blue');
             });
 
-            QUnit.test('`label` wins over `text`, `body` wins over `rect`', function(assert) {
+            QUnit.test('`label` wins over `text`, `background` wins over `rect`', function(assert) {
                 const { textNode, rectNode } = this.addLinkWithLabel({
                     text: { text: 'group', fill: 'blue' },
                     label: { text: 'unique', fill: 'red' },
                     rect: { fill: 'blue' },
-                    body: { fill: 'red' }
+                    background: { fill: 'red' }
                 });
                 assert.equal(textNode.textContent, 'unique');
                 assert.equal(textNode.getAttribute('fill'), 'red');
                 assert.equal(rectNode.getAttribute('fill'), 'red');
             });
 
-            QUnit.test('the built-in default attributes apply with `label` and `body`', function(assert) {
+            QUnit.test('the built-in default attributes apply with `label` and `background`', function(assert) {
                 const { textNode, rectNode } = this.addLinkWithLabel({
                     label: { text: 'unique', fill: 'red' },
-                    body: { stroke: 'green' }
+                    background: { stroke: 'green' }
                 });
                 // overridden by `label`
                 assert.equal(textNode.getAttribute('fill'), 'red');
