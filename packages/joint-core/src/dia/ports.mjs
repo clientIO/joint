@@ -706,20 +706,18 @@ export const elementPortPrototype = {
     },
 
     removePorts: function(portsForRemoval, opt) {
-        let ports;
-        let options;
+        let ports = [];
+        let resolvedOpt = opt;
         if (Array.isArray(portsForRemoval)) {
             if (portsForRemoval.length === 0) return this;
             const removedIds = new Set(portsForRemoval.map(port => util.isObject(port) ? port.id : port));
             ports = (this.prop(PORT_ITEMS_PATH) || []).filter(port => !removedIds.has(port.id));
-            options = opt;
         } else {
             // `removePorts(opt)` removes all ports
-            ports = [];
-            options = portsForRemoval;
+            resolvedOpt = portsForRemoval;
         }
         this.startBatch('port-remove');
-        this.prop(PORT_ITEMS_PATH, ports, { ...options, rewrite: true });
+        this.prop(PORT_ITEMS_PATH, ports, { ...resolvedOpt, rewrite: true });
         this.stopBatch('port-remove');
         return this;
     },
