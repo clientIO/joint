@@ -371,9 +371,58 @@ export class Graph<A extends ObjectHash = Graph.Attributes, S = ModelSetOptions>
         layerNamespace?: any,
         ignoreLayers?: boolean,
         getElementGeometry?: Graph.ElementGeometryCallback,
+        /**
+         * **Experimental**: this option and its behavior may change in a minor release.
+         *
+         * If `true`, the graph, its layers and its cells never change their attributes
+         * in place. Every write replaces the `attributes` record, copying only the path
+         * it changes, and `set()` compares values by reference (the way React compares state):
+         *
+         * - `set()` with the very same reference changes nothing; with a new object
+         *   it is a change, even if the object holds the same data. A `change` handler
+         *   that writes a value it builds again has to compare it first, or it never ends.
+         * - The setters that build their value from arguments (`position()`, `resize()`,
+         *   `prop()`, `attr()`, `source()`, ...) keep the current value when the new one
+         *   holds the same data, so they change nothing either.
+         * - The attributes passed to the graph are kept by reference, so they
+         *   must not be changed afterwards.
+         * - A function passed to `set(fn)`, `set(key, fn)`, `prop(path, fn)`,
+         *   `attr(path, fn)` or `resetCells(fn)` is an updater that receives the
+         *   current value and returns the next one. To store a function as a value,
+         *   return it from an updater, `set(key, () => fn)`, or use `set({ key: fn })`.
+         * - `addCell()` with the `id` of a cell that is already in the graph updates that cell.
+         * - The array of cells of each layer is replaced, not changed, when a cell
+         *   is added, removed or moved.
+         *
+         * The values are expected to be acyclic plain data.
+         * @experimental
+         * @default false
+         */
+        immutable?: boolean,
         /** @deprecated use cellNamespace instead */
         cellModel?: typeof Cell
     });
+
+    // The overloads of `mvc.Model`, declared again next to the updater forms. The value
+    // forms come first, so that a call that passes a function as a value resolves as before.
+    set<K extends keyof A & string>(key: K, value?: A[K], opt?: S): this;
+    set(attributes: Partial<A>, opt?: S): this;
+    /**
+     * **Experimental**: only in a graph created with the `immutable` option.
+     *
+     * Sets the attribute to the result of the updater, which receives the current value.
+     * @experimental
+     */
+    set<K extends keyof A & string>(key: K, updater: (value: A[K]) => A[K], opt?: S): this;
+    /**
+     * **Experimental**: only in a graph created with the `immutable` option.
+     *
+     * Sets the attributes returned by the updater, which receives the current
+     * attributes. Returning the very same object changes nothing.
+     * @experimental
+     */
+    set<U extends (attributes: Readonly<A>) => Partial<A>>(updater: U, opt?: S): this;
+    set<K extends keyof A & string>(key: K | Partial<A>, value?: A[K] | S, opt?: S): this;
 
     getElementGeometry(element: Element): g.Shape;
 
@@ -413,6 +462,14 @@ export class Graph<A extends ObjectHash = Graph.Attributes, S = ModelSetOptions>
 
     removeCells(cells: Array<Graph.CellRef>, opt?: Graph.RemoveCellOptions): this;
 
+    /**
+     * **Experimental**: only in a graph created with the `immutable` option.
+     *
+     * Resets the cells to the result of the updater, which receives the current
+     * attribute records of the cells. Returning the very same array changes nothing.
+     * @experimental
+     */
+    resetCells<U extends (cells: ReadonlyArray<Readonly<Cell.JSON>>) => ReadonlyArray<Graph.CellInit>>(updater: U, opt?: Graph.Options): this;
     /** Renders the value as it is. For untrusted data, see {@link https://github.com/clientIO/joint/blob/master/SECURITY.md#untrusted-data | Untrusted Data}. */
     resetCells(cells: Array<Graph.CellInit>, opt?: Graph.Options): this;
 
@@ -717,6 +774,27 @@ export class Cell<A extends ObjectHash = Cell.Attributes, S extends mvc.ModelSet
 
     constructor(attributes?: DeepPartial<A>, opt?: Cell.ConstructorOptions);
 
+    // The overloads of `mvc.Model`, declared again next to the updater forms. The value
+    // forms come first, so that a call that passes a function as a value resolves as before.
+    set<K extends keyof A & string>(key: K, value?: A[K], opt?: S): this;
+    set(attributes: Partial<A>, opt?: S): this;
+    /**
+     * **Experimental**: only for the cells of a graph created with the `immutable` option.
+     *
+     * Sets the attribute to the result of the updater, which receives the current value.
+     * @experimental
+     */
+    set<K extends keyof A & string>(key: K, updater: (value: A[K]) => A[K], opt?: S): this;
+    /**
+     * **Experimental**: only for the cells of a graph created with the `immutable` option.
+     *
+     * Sets the attributes returned by the updater, which receives the current
+     * attributes. Returning the very same object changes nothing.
+     * @experimental
+     */
+    set<U extends (attributes: Readonly<A>) => Partial<A>>(updater: U, opt?: S): this;
+    set<K extends keyof A & string>(key: K | Partial<A>, value?: A[K] | S, opt?: S): this;
+
     id: Cell.ID;
     graph: Graph;
     markup: string | MarkupJSON;
@@ -751,6 +829,13 @@ export class Cell<A extends ObjectHash = Cell.Attributes, S extends mvc.ModelSet
     prop(key: Path): any;
     /** Renders the value as it is. For untrusted data, see {@link https://github.com/clientIO/joint/blob/master/SECURITY.md#untrusted-data | Untrusted Data}. */
     prop(object: DeepPartial<A>, opt?: Cell.Options): this;
+    /**
+     * **Experimental**: only for the cells of a graph created with the `immutable` option.
+     *
+     * Replaces the value at the path with the result of the updater, which receives the current value.
+     * @experimental
+     */
+    prop(key: Path, updater: (value: any) => any, opt?: Cell.Options): this;
     /** Renders the value as it is. For untrusted data, see {@link https://github.com/clientIO/joint/blob/master/SECURITY.md#untrusted-data | Untrusted Data}. */
     prop(key: Path, value: any, opt?: Cell.Options): this;
 
@@ -759,6 +844,13 @@ export class Cell<A extends ObjectHash = Cell.Attributes, S extends mvc.ModelSet
     attr(key?: Path): any;
     /** Renders the value as it is. For untrusted data, see {@link https://github.com/clientIO/joint/blob/master/SECURITY.md#untrusted-data | Untrusted Data}. */
     attr(object: Cell.Selectors, opt?: Cell.Options): this;
+    /**
+     * **Experimental**: only for the cells of a graph created with the `immutable` option.
+     *
+     * Replaces the presentation attribute at the path with the result of the updater, which receives the current value.
+     * @experimental
+     */
+    attr(key: Path, updater: (value: any) => any, opt?: Cell.Options): this;
     /** Renders the value as it is. For untrusted data, see {@link https://github.com/clientIO/joint/blob/master/SECURITY.md#untrusted-data | Untrusted Data}. */
     attr(key: Path, value: any, opt?: Cell.Options): this;
 
@@ -2593,6 +2685,27 @@ export class GraphLayer<C extends CellCollection = CellCollection, A extends Gra
     graph: Graph | null;
 
     constructor(attributes?: DeepPartial<A>, options?: mvc.ModelConstructorOptions<GraphLayer>);
+
+    // The overloads of `mvc.Model`, declared again next to the updater forms. The value
+    // forms come first, so that a call that passes a function as a value resolves as before.
+    set<K extends keyof A & string>(key: K, value?: A[K], opt?: S): this;
+    set(attributes: Partial<A>, opt?: S): this;
+    /**
+     * **Experimental**: only for the layers of a graph created with the `immutable` option.
+     *
+     * Sets the attribute to the result of the updater, which receives the current value.
+     * @experimental
+     */
+    set<K extends keyof A & string>(key: K, updater: (value: A[K]) => A[K], opt?: S): this;
+    /**
+     * **Experimental**: only for the layers of a graph created with the `immutable` option.
+     *
+     * Sets the attributes returned by the updater, which receives the current
+     * attributes. Returning the very same object changes nothing.
+     * @experimental
+     */
+    set<U extends (attributes: Readonly<A>) => Partial<A>>(updater: U, opt?: S): this;
+    set<K extends keyof A & string>(key: K | Partial<A>, value?: A[K] | S, opt?: S): this;
 
     getCells(): Cell[];
 }

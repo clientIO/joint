@@ -33,6 +33,8 @@ export const GraphLayerCollection = Collection.extend({
         }
 
         this.graph = graph;
+        // The layers of an immutable graph are immutable from their creation.
+        if (graph && graph._immutable) this._immutable = true;
     },
 
     /**
@@ -59,6 +61,10 @@ export const GraphLayerCollection = Collection.extend({
     _addReference(layer, options) {
         Collection.prototype._addReference.call(this, layer, options);
         layer.graph = this.graph;
+        // A layer and its cells follow the graph: an immutable graph has
+        // immutable layers, each with a copy-on-write collection of cells.
+        layer._setImmutable(this._immutable);
+        layer.cellCollection._immutable = this._immutable;
     },
 
     // Override to remove graph reference

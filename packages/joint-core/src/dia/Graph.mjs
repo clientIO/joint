@@ -9,6 +9,7 @@ import { GraphLayersController } from './GraphLayersController.mjs';
 import { GraphLayerCollection } from './GraphLayerCollection.mjs';
 import { config } from '../config/index.mjs';
 import { CELL_MARKER } from './symbols.mjs';
+import { setKey } from '../util/immutable.mjs';
 import { GraphTopologyIndex } from './GraphTopologyIndex.mjs';
 import { GraphHierarchyIndex } from './GraphHierarchyIndex.mjs';
 
@@ -45,6 +46,12 @@ export const Graph = Model.extend({
 
     initialize: function(attrs, options = {}) {
 
+        // Experimental: the graph, its layers and its cells replace their attribute
+        // records on write instead of changing them in place (see `mvc.Model`).
+        if (options.immutable) {
+            this._immutable = true;
+        }
+
         const layerCollection = this.layerCollection = new GraphLayerCollection([], {
             layerNamespace: options.layerNamespace,
             cellNamespace: options.cellNamespace,
@@ -61,7 +68,13 @@ export const Graph = Model.extend({
          * @description Retain legacy 'cells' collection in attributes for backward compatibility.
          * Applicable only when the default layer setup is used.
          */
-        this.attributes.cells = this.getLayer(DEFAULT_LAYER_ID).cellCollection;
+        const { cellCollection } = this.getLayer(DEFAULT_LAYER_ID);
+        if (this._immutable) {
+            // The record of an immutable graph is not changed in place.
+            this.attributes = setKey(this.attributes, 'cells', cellCollection);
+        } else {
+            this.attributes.cells = cellCollection;
+        }
 
         // Controller that manages communication between the graph and its layers.
         this.layersController = new GraphLayersController({ graph: this });
@@ -275,34 +288,58 @@ export const Graph = Model.extend({
 
     _prepareCell: function(cellInit, opt) {
 
-        let cellAttributes;
-        if (cellInit[CELL_MARKER]) {
-            cellAttributes = cellInit.attributes;
-        } else {
-            cellAttributes = cellInit;
-        }
+        const isCell = Boolean(cellInit[CELL_MARKER]);
+        const cellAttributes = isCell ? cellInit.attributes : cellInit;
 
         if (!util.isString(cellAttributes.type)) {
             throw new TypeError('dia.Graph: cell type must be a string.');
         }
 
         // Backward compatibility: prior v4.2, z-index was not set during reset.
-        if (opt && opt.ensureZIndex) {
-            if (cellAttributes.z === undefined) {
-                const layerId = this.getCellLayerId(cellInit);
-                const zIndex = this.maxZIndex(layerId) + 1;
-                if (cellInit[CELL_MARKER]) {
-                    // Set with event in case there is a listener
-                    // directly on the cell instance
-                    // (the cell is not part of graph yet)
-                    cellInit.set('z', zIndex, opt);
-                } else {
-                    cellAttributes.z = zIndex;
-                }
-            }
-        }
+        if (!opt || !opt.ensureZIndex || cellAttributes.z !== undefined) return cellInit;
 
+        const layerId = this.getCellLayerId(cellInit);
+        const zIndex = this.maxZIndex(layerId) + 1;
+        if (isCell) {
+            // Set with event in case there is a listener
+            // directly on the cell instance
+            // (the cell is not part of graph yet)
+            cellInit.set('z', zIndex, opt);
+            return cellInit;
+        }
+        // The record passed to an immutable graph is not changed: the graph gets a copy with the z-index.
+        if (this._immutable) return setKey(cellAttributes, 'z', zIndex);
+
+        cellAttributes.z = zIndex;
         return cellInit;
+    },
+
+    /**
+     * @private
+     * @description Updates a cell of an immutable graph to what a new cell
+     * created from `cellInit` would hold: the passed attributes merged into
+     * the defaults. Attributes missing in `cellInit` are left as they are,
+     * and a value that holds the same data as the current one changes nothing.
+     */
+    _updateCell: function(cell, cellInit, opt) {
+        if (cellInit === cell) return;
+        this._prepareCell(cellInit, opt);
+        const cellAttributes = cellInit[CELL_MARKER] ? cellInit.attributes : cellInit;
+        const { type } = cellAttributes;
+        if (type !== cell.get('type')) {
+            if (!this.getTypeConstructor(type)) {
+                throw new Error(`dia.Graph: Could not find cell constructor for type: '${type}'. Make sure to add the constructor to 'cellNamespace'.`);
+            }
+            // A cell of another type replaces the current one.
+            this._replaceCell(cell, cellInit, opt);
+            return;
+        }
+        const attributes = cell._withDefaults(cellAttributes, opt);
+        const update = {};
+        for (const key in cellAttributes) {
+            update[key] = attributes[key];
+        }
+        cell.set(cell._reuseAll(update), opt);
     },
 
     minZIndex: function(layerId = this.defaultLayerId) {
@@ -321,8 +358,15 @@ export const Graph = Model.extend({
             return this.addCells(cellInit, options);
         }
 
-        this._prepareCell(cellInit, { ...options, ensureZIndex: true });
-        this.layerCollection.addCellToLayer(cellInit, this.getCellLayerId(cellInit), options);
+        // In an immutable graph, adding a cell that is already there updates it.
+        const currentCell = this._immutable ? this.getCell(cellInit.id) : null;
+        if (currentCell) {
+            this._updateCell(currentCell, cellInit, options);
+            return this;
+        }
+
+        const preparedCellInit = this._prepareCell(cellInit, { ...options, ensureZIndex: true });
+        this.layerCollection.addCellToLayer(preparedCellInit, this.getCellLayerId(preparedCellInit), options);
 
         return this;
     },
@@ -354,6 +398,19 @@ export const Graph = Model.extend({
         // Note: `cellInits` is always an array and `options` is always an object.
         // See `wrappers.cells` at the end of this file.
 
+        // In an immutable graph, a function is an updater of the current cell
+        // records, like React's `setState(prev => next)`. Returning the very
+        // same array changes nothing.
+        if (this._immutable && typeof cellInits === 'function') {
+            const cellRecords = this.getCells().map((cell) => cell.attributes);
+            const nextCellRecords = cellInits(cellRecords);
+            if (nextCellRecords === cellRecords) return this;
+            if (!Array.isArray(nextCellRecords)) {
+                throw new TypeError('dia.Graph: the cells updater must return an array.');
+            }
+            cellInits = nextCellRecords;
+        }
+
         // When resetting cells, do not set z-index if not provided.
         const prepareOptions = { ...options, ensureZIndex: false };
 
@@ -368,8 +425,7 @@ export const Graph = Model.extend({
             const cellInit = cellInits[i];
             const layerId = this.getCellLayerId(cellInit);
             if (layerId in layerCellsMap) {
-                this._prepareCell(cellInit, prepareOptions);
-                layerCellsMap[layerId].push(cellInit);
+                layerCellsMap[layerId].push(this._prepareCell(cellInit, prepareOptions));
             } else {
                 throw new Error(`dia.Graph: Layer "${layerId}" does not exist.`);
             }
@@ -520,7 +576,7 @@ export const Graph = Model.extend({
                 // Update existing cell
                 // Note: the existing cell attributes are not removed,
                 // if they're missing in `cellAttributes`.
-                currentCell.set(cellAttributes, opt);
+                currentCell.set(currentCell._reuseAll(cellAttributes), opt);
             }
         } else {
             // The cell does not exist yet, add it

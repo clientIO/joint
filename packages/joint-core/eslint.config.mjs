@@ -37,6 +37,7 @@ export default defineConfig([
                 sinon: 'readonly',
                 simulate: 'readonly',
                 fixtures: 'readonly',
+                deepFreeze: 'readonly',
             },
         },
     },

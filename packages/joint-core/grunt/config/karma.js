@@ -40,7 +40,20 @@ module.exports = function(grunt) {
         return { dir: `coverage/${name}`, reporters, check: coverageThresholds[name] };
     }
 
-    return {
+    // The files of the `joint` suite. The setup files are loaded before the tests.
+    function jointFiles(setupFiles = []) {
+        return [
+            dependencies,
+            modules.geometry.test,
+            modules.vectorizer.test,
+            modules.joint.test,
+            'test/utils.js',
+            ...setupFiles,
+            'test/jointjs/**/*.js'
+        ];
+    }
+
+    const config = {
         options: {
             basePath: '',
             autoWatch: false,
@@ -113,17 +126,24 @@ module.exports = function(grunt) {
                         'style-src \'self\' \'report-sample\''
                     ].join('; ')
                 }],
-                files: [
-                    dependencies,
-                    modules.geometry.test,
-                    modules.vectorizer.test,
-                    modules.joint.test,
-                    'test/utils.js',
-                    'test/jointjs/**/*.js'
-                ],
+                files: jointFiles(),
                 preprocessors: karmaPreprocessors([modules.joint.test]),
                 coverageReporter: karmaCoverageReporters('joint')
             }
         }
     };
+
+    // The `joint` suite once more, with the experimental `immutable` option of
+    // the graph on by default (see `test/immutable.js`). The coverage is measured
+    // by the `joint` target only.
+    config.jointImmutable = {
+        options: {
+            ...config.joint.options,
+            files: jointFiles(['test/immutable.js']),
+            preprocessors: {},
+            reporters: ['progress']
+        }
+    };
+
+    return config;
 };

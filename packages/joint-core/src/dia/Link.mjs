@@ -80,8 +80,8 @@ export const Link = Cell.extend({
     disconnect: function(opt) {
 
         return this.set({
-            source: { x: 0, y: 0 },
-            target: { x: 0, y: 0 }
+            source: this._reuse('source', { x: 0, y: 0 }),
+            target: this._reuse('target', { x: 0, y: 0 })
         }, opt);
     },
 
@@ -103,7 +103,7 @@ export const Link = Cell.extend({
             setSource = clone(args) || {};
             setSource.id = source.id;
             setOpt = opt;
-            return this.set('source', setSource, setOpt);
+            return this.set('source', this._reuse('source', setSource), setOpt);
         }
 
         // `source` is a point-like object
@@ -115,7 +115,7 @@ export const Link = Cell.extend({
             setSource.x = source.x;
             setSource.y = source.y;
             setOpt = opt;
-            return this.set('source', setSource, setOpt);
+            return this.set('source', this._reuse('source', setSource), setOpt);
         }
 
         // `source` is an object
@@ -123,7 +123,7 @@ export const Link = Cell.extend({
         // two arguments
         setSource = source;
         setOpt = args;
-        return this.set('source', setSource, setOpt);
+        return this.set('source', this._reuse('source', setSource), setOpt);
     },
 
     target: function(target, args, opt) {
@@ -144,7 +144,7 @@ export const Link = Cell.extend({
             setTarget = clone(args) || {};
             setTarget.id = target.id;
             setOpt = opt;
-            return this.set('target', setTarget, setOpt);
+            return this.set('target', this._reuse('target', setTarget), setOpt);
         }
 
         // `target` is a point-like object
@@ -156,7 +156,7 @@ export const Link = Cell.extend({
             setTarget.x = target.x;
             setTarget.y = target.y;
             setOpt = opt;
-            return this.set('target', setTarget, setOpt);
+            return this.set('target', this._reuse('target', setTarget), setOpt);
         }
 
         // `target` is an object
@@ -164,7 +164,7 @@ export const Link = Cell.extend({
         // two arguments
         setTarget = target;
         setOpt = args;
-        return this.set('target', setTarget, setOpt);
+        return this.set('target', this._reuse('target', setTarget), setOpt);
     },
 
     router: function(name, args, opt) {
@@ -184,7 +184,7 @@ export const Link = Cell.extend({
         var localRouter = isRouterProvided ? name : { name: name, args: args };
         var localOpt = isRouterProvided ? args : opt;
 
-        return this.set('router', localRouter, localOpt);
+        return this.set({ router: this._reuse('router', localRouter) }, localOpt);
     },
 
     connector: function(name, args, opt) {
@@ -204,7 +204,7 @@ export const Link = Cell.extend({
         var localConnector = isConnectorProvided ? name : { name: name, args: args };
         var localOpt = isConnectorProvided ? args : opt;
 
-        return this.set('connector', localConnector, localOpt);
+        return this.set({ connector: this._reuse('connector', localConnector) }, localOpt);
     },
 
     // Labels API
@@ -267,7 +267,7 @@ export const Link = Cell.extend({
         }
         // setter
         if (!Array.isArray(labels)) labels = [];
-        return this.set('labels', labels, opt);
+        return this.set('labels', this._reuse('labels', labels), opt);
     },
 
     /**
@@ -354,7 +354,7 @@ export const Link = Cell.extend({
             var setVertex = this._normalizeVertex(vertex);
             setVertices.push(setVertex);
         }
-        return this.set('vertices', setVertices, opt);
+        return this.set('vertices', this._reuse('vertices', setVertices), opt);
     },
 
     insertVertex: function(idx, vertex, opt) {
@@ -423,15 +423,15 @@ export const Link = Cell.extend({
 
         var { source, target } = this.attributes;
         if (!source.id) {
-            attrs.source = fn(source);
+            attrs.source = this._reuse('source', fn(source));
         }
         if (!target.id) {
-            attrs.target = fn(target);
+            attrs.target = this._reuse('target', fn(target));
         }
 
         var vertices = this.vertices();
         if (vertices.length > 0) {
-            attrs.vertices = vertices.map(fn);
+            attrs.vertices = this._reuse('vertices', vertices.map(fn));
         }
 
         return this.set(attrs, opt);
