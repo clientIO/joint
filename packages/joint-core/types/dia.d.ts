@@ -1811,6 +1811,24 @@ export namespace Paper {
     type FindParentByCallback = ((this: Graph, elementView: ElementView, evt: Event, x: number, y: number) => Cell[]);
     type MeasureNodeCallback = (node: SVGGraphicsElement, cellView: CellView) => g.Rect;
 
+    interface TouchGesturesOptions {
+        /**
+         * How far, in px, a finger travels from where it landed before its
+         * press moves anything. A finger lifted inside it is a click. Also
+         * how far two fingers travel together before the gesture is a pan.
+         * Raise it when taps on small elements turn into drags.
+         * @default 10
+         */
+        dragDistance?: number;
+        /**
+         * How much, in px, the distance between two fingers changes from
+         * where they landed before the gesture zooms. Raise it when a
+         * two-finger pan zooms by accident.
+         * @default 16
+         */
+        pinchDistance?: number;
+    }
+
     interface Options extends mvc.ViewOptions<Graph>, CellVisibilityOptions, BeforeRenderOptions, AfterRenderOptions {
 
         /**
@@ -1859,6 +1877,15 @@ export namespace Paper {
         clickThreshold?: number;
         moveThreshold?: number;
         magnetThreshold?: number | string;
+        /**
+         * Turns two fingers on a touch screen into `paper:pan` and
+         * `paper:pinch` events. Use it when the app pans and zooms the
+         * paper from those events. A one-finger press then waits for
+         * `dragDistance` before it moves anything. `true` uses the defaults
+         * of `TouchGesturesOptions`. The paper reads it when it is created.
+         * @default false
+         */
+        touchGestures?: boolean | TouchGesturesOptions;
         // views
         elementView?: typeof ElementView<Element> | CellViewCallback<typeof ElementView<Element>>;
         linkView?: typeof LinkView<Link> | CellViewCallback<typeof LinkView<Link>>;

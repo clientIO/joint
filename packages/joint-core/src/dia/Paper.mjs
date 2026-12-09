@@ -43,6 +43,7 @@ import { LayerView } from './LayerView.mjs';
 import { GraphLayerView } from './GraphLayerView.mjs';
 import { LegacyGraphLayerView } from './LegacyGraphLayerView.mjs';
 import { HighlighterView } from './HighlighterView.mjs';
+import { PaperGestures } from './PaperGestures.mjs';
 import { Deque } from '../alg/Deque.mjs';
 import {
     CELL_MARKER, CELL_VIEW_MARKER, LAYER_VIEW_MARKER, GRAPH_LAYER_VIEW_MARKER
@@ -481,6 +482,9 @@ export const Paper = View.extend({
         // Or string `onleave` so the link is created when the pointer leaves the magnet
         magnetThreshold: 0,
 
+        // Turns on two-finger pan and pinch for touch screens.
+        touchGestures: false,
+
         // Rendering Options
 
         sorting: sortingTypes.APPROX,
@@ -697,6 +701,7 @@ export const Paper = View.extend({
         this._setDimensions();
         this._startObservingElementSize();
         this.startListening();
+        this._gestures = this.options.touchGestures ? new PaperGestures(this) : null;
 
         // Mouse wheel events buffer
         this._mw_evt_buffer = {
@@ -2296,6 +2301,7 @@ export const Paper = View.extend({
 
     onRemove: function() {
 
+        this._gestures?.remove();
         this._stopObservingElementSize();
         this.freeze();
         this._updates.disabled = true;
@@ -3522,17 +3528,11 @@ export const Paper = View.extend({
         const isContextMenu = (button === 2);
 
         if (!isContextMenu) {
-            // A press that did not hit a cell view is guarded too, so that DOM content
-            // inside `el` (an overlay, a popup, a toolbar) can opt out of opening a blank
-            // interaction. Only an explicit veto counts there: the full `guard()` also
-            // rejects anything off the paper's event surface, and such a press has always
-            // opened a blank interaction.
             // `contextmenu` is exempt: `contextMenuTrigger()` runs its own guard.
-            const guarded = view
-                ? this.guard(evt, view)
-                : this.guardExplicit(evt, view);
+            const guarded = this._guardsPress(evt, view);
 
             if (guarded) return;
+            if (this._gestures?.guardTouchStart(evt)) return;
         }
 
         if (view) {
@@ -3605,6 +3605,8 @@ export const Paper = View.extend({
 
     pointermove: function(evt) {
 
+        if (this._gestures?.guardTouchMove(evt)) return;
+
         // mouse moved counter
         var data = this.eventData(evt);
         if (!data.mousemoved) {
@@ -3639,6 +3641,8 @@ export const Paper = View.extend({
     },
 
     pointerup: function(evt) {
+
+        if (this._gestures?.guardTouchEnd(evt)) return;
 
         this.undelegateDocumentEvents();
 
@@ -3943,6 +3947,7 @@ export const Paper = View.extend({
     delegateDragEvents: function(view, data) {
 
         data || (data = {});
+        this._gestures?.trackPress(data);
         this.eventData({ data: data }, { sourceView: view || null, mousemoved: 0 });
         this.delegateDocumentEvents(null, data);
     },
@@ -3957,6 +3962,17 @@ export const Paper = View.extend({
     // Returns true when a drag has been confirmed for `evt` (see `setDragging`).
     isDragging: function(evt) {
         return !!this.eventData(evt).isDragging;
+    },
+
+    _guardsPress(evt, view) {
+        // A press that did not hit a cell view is guarded too, so that DOM content
+        // inside `el` (an overlay, a popup, a toolbar) can opt out of opening a blank
+        // interaction. Only an explicit veto counts there: the full `guard()` also
+        // rejects anything off the paper's event surface, and such a press has always
+        // opened a blank interaction.
+        return view
+            ? this.guard(evt, view)
+            : this.guardExplicit(evt, view);
     },
 
     // Guard the specified event. If the event should be ignored, guard returns `true`.
