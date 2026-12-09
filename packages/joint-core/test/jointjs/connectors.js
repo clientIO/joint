@@ -661,4 +661,76 @@ QUnit.module('connectors', function(hooks) {
             }
         });
     });
+
+    QUnit.module('jumpover connector - radius', function(hooks) {
+
+        hooks.beforeEach(function() {
+            this.renderLink = (source, vertices, target, radius) => {
+                const link = new joint.shapes.standard.Link({
+                    source,
+                    target,
+                    vertices,
+                    connector: { name: 'jumpover', args: { radius }}
+                });
+                this.graph.addCell(link);
+                return link.findView(this.paper).getConnection().round(2).serialize();
+            };
+        });
+
+        QUnit.test('corners are not rounded by default', function(assert) {
+            const pathData = this.renderLink({ x: 100, y: 100 }, [{ x: 200, y: 100 }], { x: 200, y: 200 });
+            assert.equal(pathData, 'M 100 100 L 200 100 L 200 200');
+        });
+
+        QUnit.test('corners are not rounded by a zero radius', function(assert) {
+            [0, '0'].forEach((radius) => {
+                const pathData = this.renderLink({ x: 100.5, y: 100 }, [{ x: 200.5, y: 100 }], { x: 200.5, y: 200 }, radius);
+                assert.equal(pathData, 'M 100.5 100 L 200.5 100 L 200.5 200', `radius: ${JSON.stringify(radius)}`);
+                this.graph.clear();
+            });
+        });
+
+        QUnit.test('corners are rounded by the radius', function(assert) {
+            const pathData = this.renderLink({ x: 100, y: 100 }, [{ x: 200, y: 100 }], { x: 200, y: 200 }, 10);
+            assert.equal(pathData, 'M 100 100 L 190 100 C 196.67 100 200 103.33 200 110 L 200 200');
+        });
+
+        QUnit.test('a corner takes at most a half of a line', function(assert) {
+            const pathData = this.renderLink({ x: 100, y: 100 }, [{ x: 110, y: 100 }], { x: 110, y: 200 }, 10);
+            assert.equal(pathData, 'M 100 100 L 105 100 C 108.33 100 110 103.33 110 110 L 110 200');
+        });
+
+        QUnit.test('every corner of the route is rounded', function(assert) {
+            const pathData = this.renderLink(
+                { x: 100, y: 100 },
+                [{ x: 200, y: 100 }, { x: 200, y: 200 }],
+                { x: 300, y: 200 },
+                20
+            );
+            assert.equal(pathData, [
+                'M 100 100',
+                'L 180 100 C 193.33 100 200 106.67 200 120',
+                'L 200 180 C 200 193.33 206.67 200 220 200',
+                'L 300 200'
+            ].join(' '));
+        });
+
+        QUnit.test('a line ending with a jump is not rounded', function(assert) {
+            const crossingLink = new joint.shapes.standard.Link({
+                source: { x: 150, y: 200 },
+                target: { x: 250, y: 200 }
+            });
+            this.graph.addCell(crossingLink);
+            const pathData = this.renderLink({ x: 100, y: 100 }, [{ x: 200, y: 100 }], { x: 200, y: 300 }, 10);
+            const segments = pathData.split(/\s(?=[MLC])/);
+            assert.deepEqual(segments.slice(0, 4), [
+                'M 100 100',
+                'L 190 100',
+                'C 196.67 100 200 103.33 200 110',
+                'L 200 195'
+            ], 'the corner is rounded and the line runs straight into the jump');
+            assert.equal(segments.filter((segment) => segment.startsWith('C')).length, 3, 'a corner and a jump (two arcs)');
+            assert.equal(segments[segments.length - 1], 'L 200 300');
+        });
+    });
 });
