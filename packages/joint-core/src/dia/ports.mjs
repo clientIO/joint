@@ -8,6 +8,9 @@ const DEFAULT_PORT_POSITION_NAME = 'left';
 const DEFAULT_ABSOLUTE_PORT_POSITION_NAME = 'absolute';
 const DEFAULT_PORT_LABEL_POSITION_NAME = 'left';
 
+// the path to the ports of an element, in the form `prop()` does not have to parse
+const PORT_ITEMS_PATH = ['ports', 'items'];
+
 const PortData = function(model) {
 
     const { portLayoutNamespace = Port, portLabelLayoutNamespace = PortLabel } = model;
@@ -592,10 +595,10 @@ export const elementPortPrototype = {
         if (!util.isObject(port) || Array.isArray(port)) {
             throw new Error('dia.Element: insertPort() requires a port object.');
         }
-        const items = util.toArray(this.prop('ports/items'));
+        const items = util.toArray(this.prop(PORT_ITEMS_PATH));
         // a number is the position itself, anything else identifies the port at that position
         const position = util.isNumber(before) ? before : this.getPortIndex(before);
-        this.prop('ports/items', [...items.slice(0, position), port, ...items.slice(position)], opt);
+        this.prop(PORT_ITEMS_PATH, [...items.slice(0, position), port, ...items.slice(position)], opt);
         return this;
     },
 
@@ -704,7 +707,7 @@ export const elementPortPrototype = {
         if (Array.isArray(portsForRemoval)) {
             if (portsForRemoval.length === 0) return this;
             const removedIds = new Set(portsForRemoval.map(port => util.isObject(port) ? port.id : port));
-            ports = (this.prop(['ports', 'items']) || []).filter(port => !removedIds.has(port.id));
+            ports = (this.prop(PORT_ITEMS_PATH) || []).filter(port => !removedIds.has(port.id));
             options = opt;
         } else {
             // `removePorts(opt)` removes all ports
@@ -712,7 +715,7 @@ export const elementPortPrototype = {
             options = portsForRemoval;
         }
         this.startBatch('port-remove');
-        this.prop(['ports', 'items'], ports, { ...options, rewrite: true });
+        this.prop(PORT_ITEMS_PATH, ports, { ...options, rewrite: true });
         this.stopBatch('port-remove');
         return this;
     },
