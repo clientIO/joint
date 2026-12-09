@@ -598,7 +598,11 @@ export const elementPortPrototype = {
         const items = util.toArray(this.prop(PORT_ITEMS_PATH));
         // a number is the position itself, anything else identifies the port at that position
         const position = util.isNumber(before) ? before : this.getPortIndex(before);
-        this.prop(PORT_ITEMS_PATH, [...items.slice(0, position), port, ...items.slice(position)], opt);
+        this.prop(PORT_ITEMS_PATH, [
+            ...items.slice(0, position),
+            port,
+            ...items.slice(position)
+        ], opt);
         return this;
     },
 
