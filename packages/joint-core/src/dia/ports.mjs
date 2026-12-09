@@ -711,7 +711,7 @@ export const elementPortPrototype = {
         if (Array.isArray(portsForRemoval)) {
             if (portsForRemoval.length === 0) return this;
             const removedIds = new Set(portsForRemoval.map(port => util.isObject(port) ? port.id : port));
-            ports = (this.prop(PORT_ITEMS_PATH) || []).filter(port => !removedIds.has(port.id));
+            ports = util.toArray(this.prop(PORT_ITEMS_PATH)).filter(port => !removedIds.has(port.id));
         } else {
             // `removePorts(opt)` removes all ports
             resolvedOpt = portsForRemoval;
