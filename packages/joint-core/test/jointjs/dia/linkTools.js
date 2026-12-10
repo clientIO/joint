@@ -651,6 +651,70 @@ QUnit.module('linkTools', function(hooks) {
             assert.notOk(linkView.findNode(selector).classList.contains('joint-vertices-path'));
             assert.notOk(joint.mvc.$.event.has(linkView.findNode(selector)));
         });
+
+        QUnit.module('vertexAdding.validate', function(hooks) {
+
+            let pointerdownSpy;
+
+            hooks.beforeEach(function() {
+                pointerdownSpy = sinon.spy();
+                paper.on('link:pointerdown', pointerdownSpy);
+            });
+
+            [{
+                name: 'tool path',
+                vertexAdding: {},
+                getNode: (tool) => tool.el.querySelector('.joint-vertices-path')
+            }, {
+                name: 'interactiveLinkNode',
+                vertexAdding: { interactiveLinkNode: 'line' },
+                getNode: () => linkView.findNode('line')
+            }].forEach(({ name, vertexAdding, getNode }) => {
+
+                QUnit.test(`${name}: false leaves the press to the paper`, function(assert) {
+                    const validate = sinon.spy(() => false);
+                    const vertices = new joint.linkTools.Vertices({
+                        vertexAdding: { ...vertexAdding, validate }
+                    });
+                    linkView.addTools(new joint.dia.ToolsView({ tools: [vertices] }));
+                    const pointermoveSpy = sinon.spy();
+                    paper.on('link:pointermove', pointermoveSpy);
+                    let defaultInteractionPrevented;
+                    paper.on('link:pointerdown', (view, evt) => {
+                        defaultInteractionPrevented = view.isDefaultInteractionPrevented(evt);
+                    });
+                    simulate.mousedown({ el: getNode(vertices), ctrlKey: true });
+                    simulate.mousemove({ el: paper.el, clientX: 10, clientY: 10 });
+                    simulate.mouseup({ el: paper.el });
+                    assert.ok(validate.calledOnce);
+                    assert.ok(validate.calledOn(vertices));
+                    const [evt, view, toolView] = validate.firstCall.args;
+                    assert.ok(evt.ctrlKey);
+                    assert.equal(view, linkView);
+                    assert.equal(toolView, vertices);
+                    assert.equal(link.vertices().length, 0);
+                    assert.ok(pointerdownSpy.calledOnce);
+                    assert.equal(pointerdownSpy.firstCall.args[0], linkView);
+                    // the paper owns the drag
+                    assert.equal(defaultInteractionPrevented, false);
+                    assert.ok(pointermoveSpy.calledOnce);
+                    assert.equal(link.vertices().length, 0);
+                });
+
+                QUnit.test(`${name}: true adds a vertex`, function(assert) {
+                    const validate = sinon.spy(() => true);
+                    const vertices = new joint.linkTools.Vertices({
+                        vertexAdding: { ...vertexAdding, validate }
+                    });
+                    linkView.addTools(new joint.dia.ToolsView({ tools: [vertices] }));
+                    simulate.mousedown({ el: getNode(vertices) });
+                    simulate.mouseup({ el: paper.el });
+                    assert.ok(validate.calledOnce);
+                    assert.equal(link.vertices().length, 1);
+                    assert.ok(pointerdownSpy.notCalled);
+                });
+            });
+        });
     });
 
     QUnit.module('Button', function() {

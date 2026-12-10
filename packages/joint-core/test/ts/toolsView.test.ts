@@ -16,6 +16,14 @@ new linkTools.Vertices({
     vertexAdding: { interactiveLinkNode: 'wrapper' },
 });
 
+new linkTools.Vertices({
+    vertexAdding: {
+        validate: function(evt: dia.Event, linkView: dia.LinkView, toolView: linkTools.Vertices): boolean {
+            return this === toolView && linkView.model.isLink() && !(evt.ctrlKey || evt.metaKey);
+        }
+    },
+});
+
 class MySegmentHandle extends linkTools.Segments.SegmentHandle {
 }
 

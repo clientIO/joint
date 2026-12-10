@@ -25,6 +25,7 @@ export namespace Vertices {
 
     interface VertexAddingOptions {
         interactiveLinkNode: string;
+        validate: (this: Vertices, evt: dia.Event, linkView: dia.LinkView, toolView: Vertices) => boolean;
     }
 
     interface Options extends dia.ToolView.Options<dia.LinkView> {
