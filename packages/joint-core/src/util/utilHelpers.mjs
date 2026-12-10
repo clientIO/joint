@@ -1,4 +1,6 @@
 // code is inspired by https://github.com/lodash/lodash
+// Copyright OpenJS Foundation and other contributors <https://openjsf.org/>.
+// Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
 
 /* eslint-disable no-case-declarations */
 // -- helper constants

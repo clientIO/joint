@@ -1797,6 +1797,8 @@ const V = (function() {
     };
 
     // Inspired by d3.js https://github.com/mbostock/d3/blob/master/src/svg/arc.js
+    // Copyright (c) 2010-2016, Michael Bostock. All rights reserved.
+    // Licensed under the BSD license - see the THIRD-PARTY-NOTICES file of this package.
     V.createSlicePathData = function(innerRadius, outerRadius, startAngle, endAngle) {
 
         var svgArcMax = 2 * PI - 1e-6;
@@ -2151,6 +2153,8 @@ const V = (function() {
     // Return a normalized path data string
     // If data cannot be parsed, return 'M 0 0'
     // Highly inspired by Raphael Library (www.raphael.com)
+    // Copyright (c) 2008-2012 Dmitry Baranovskiy, Sencha Labs.
+    // Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
     V.normalizePathData = (function() {
 
         var spaces = '\x09\x0a\x0b\x0c\x0d\x20\xa0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000\u2028\u2029';

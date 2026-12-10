@@ -1,3 +1,7 @@
+// Based on `web/compatibility.js` of pdf.js (https://github.com/mozilla/pdf.js).
+// Copyright 2012 Mozilla Foundation.
+// Licensed under the Apache License, Version 2.0 - see the THIRD-PARTY-NOTICES file of this package.
+
 (function() {
 
     if (typeof Uint8Array !== 'undefined' || typeof window === 'undefined') {

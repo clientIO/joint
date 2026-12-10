@@ -1,3 +1,7 @@
+// Based on jQuery (https://jquery.com).
+// Copyright OpenJS Foundation and other contributors.
+// Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
+
 // TODO: should not read config outside the mvc package
 import { config } from '../../config/index.mjs';
 import $ from './Dom.mjs';

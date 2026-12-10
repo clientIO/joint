@@ -6,6 +6,7 @@
  * Copyright OpenJS Foundation and other contributors
  * Released under the MIT license
  * https://jquery.org/license
+ * (see the THIRD-PARTY-NOTICES file of this package)
  *
  * Date: 2023-11-24T14:04Z
  */

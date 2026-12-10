@@ -348,6 +348,9 @@ export const containsEventTarget = function(node, evt) {
     return node.contains(evt.target);
 };
 
+// Based on `normalizeWheel.js` of fixed-data-table (https://github.com/facebookarchive/fixed-data-table).
+// Copyright (c) 2015, Facebook, Inc. All rights reserved.
+// Licensed under the BSD license - see the THIRD-PARTY-NOTICES file of this package.
 export const normalizeWheel = function(evt) {
     // Sane values derived empirically
     const PIXEL_STEP  = 10;
@@ -1420,6 +1423,8 @@ export const format = {
     // Formatting numbers via the Python Format Specification Mini-language.
     // See http://docs.python.org/release/3.1.3/library/string.html#format-specification-mini-language.
     // Heavilly inspired by the D3.js library implementation.
+    // Copyright (c) 2010-2016, Michael Bostock. All rights reserved.
+    // Licensed under the BSD license - see the THIRD-PARTY-NOTICES file of this package.
     number: function(specifier, value, locale) {
 
         locale = locale || {

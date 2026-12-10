@@ -1,3 +1,7 @@
+// Based on Backbone.js 1.4.1 (https://backbonejs.org).
+// Copyright (c) 2010-2022 Jeremy Ashkenas, DocumentCloud.
+// Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
+
 import $ from './Dom/index.mjs';
 
 import { Events } from './Events.mjs';

@@ -1,3 +1,7 @@
+// Based on jQuery (https://jquery.com).
+// Copyright OpenJS Foundation and other contributors.
+// Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
+
 export const Event = function(src, props) {
     // Allow instantiation without the 'new' keyword
     if (!(this instanceof Event)) {

@@ -1,3 +1,7 @@
+// Based on jQuery (https://jquery.com).
+// Copyright OpenJS Foundation and other contributors.
+// Licensed under the MIT license - see the THIRD-PARTY-NOTICES file of this package.
+
 import { camelCase } from '../../util/utilHelpers.mjs';
 import $, { isWindow } from './Dom.mjs';
 import V from '../../V/index.mjs';
