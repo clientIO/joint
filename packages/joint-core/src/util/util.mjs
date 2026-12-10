@@ -870,10 +870,9 @@ export const breakText = function(text, size, styles = {}, opt = {}) {
 
 const UNSAFE_HTML_ELEMENTS = 'script, iframe, frame, frameset, object, embed, base, meta, link, noscript, animate, set';
 
-// Sanitize HTML
-// Based on https://gist.github.com/ufologist/5a0da51b2b9ef1b861c30254172ac3c9
-// Parses a string into an array of DOM nodes.
-// Then outputs it back as a string.
+// Returns the `html` without the elements listed in `UNSAFE_HTML_ELEMENTS`
+// and without the attributes checked below. It is a fixed denylist, not a complete sanitizer.
+// The string is parsed into an element, cleaned up there and serialized back.
 export const sanitizeHTML = function(html) {
 
     // Ignores tags that are invalid inside a <div> tag (e.g. <body>, <head>)
@@ -892,8 +891,8 @@ export const sanitizeHTML = function(html) {
             const attrName = name.toLowerCase();
             // eslint-disable-next-line no-control-regex
             const value = node.getAttribute(name).replace(/[\u0000-\u0020\u007F]/g, '').toLowerCase();
-            // Remove attribute names that start with "on" (e.g. onload, onerror...).
-            // Remove attribute values that start with "javascript:" pseudo protocol (e.g. `href="javascript:alert(1)"`).
+            // Drop the event handlers (`on*`), `srcdoc` and every attribute
+            // whose value is a `javascript:`, `data:` or `vbscript:` URL.
             if (attrName.startsWith('on') || attrName === 'srcdoc' || value.startsWith('javascript:') || value.startsWith('data:') || value.startsWith('vbscript:')) {
                 node.removeAttribute(name);
             }
