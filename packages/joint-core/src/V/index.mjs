@@ -31,6 +31,7 @@ const V = (function() {
     var PI = math.PI;
     var atan2 = math.atan2;
     var sqrt = math.sqrt;
+    var fround = math.fround;
     var min = math.min;
     var max = math.max;
     var cos = math.cos;
@@ -1735,29 +1736,31 @@ const V = (function() {
 
     V.transformRect = function(r, matrix) {
 
-        var p = internalSVGDocument.createSVGPoint();
+        // @perf The four corners are transformed with plain math, not with
+        // `SVGPoint.matrixTransform()`, which is several times slower.
+        // An `SVGPoint` keeps its coordinates as 32-bit floats: the coordinates passed in
+        // and the resulting ones are rounded the same way here (`Math.fround()`),
+        // so the result is the same as the one of the DOM.
+        const { a = 1, b = 0, c = 0, d = 1, e = 0, f = 0 } = matrix;
+        const x1 = fround(r.x);
+        const y1 = fround(r.y);
+        const x2 = fround(r.x + r.width);
+        const y2 = fround(r.y + r.height);
 
-        p.x = r.x;
-        p.y = r.y;
-        var corner1 = p.matrixTransform(matrix);
-
-        p.x = r.x + r.width;
-        p.y = r.y;
-        var corner2 = p.matrixTransform(matrix);
-
-        p.x = r.x + r.width;
-        p.y = r.y + r.height;
-        var corner3 = p.matrixTransform(matrix);
-
-        p.x = r.x;
-        p.y = r.y + r.height;
-        var corner4 = p.matrixTransform(matrix);
+        const corner1X = fround(a * x1 + c * y1 + e);
+        const corner1Y = fround(b * x1 + d * y1 + f);
+        const corner2X = fround(a * x2 + c * y1 + e);
+        const corner2Y = fround(b * x2 + d * y1 + f);
+        const corner3X = fround(a * x2 + c * y2 + e);
+        const corner3Y = fround(b * x2 + d * y2 + f);
+        const corner4X = fround(a * x1 + c * y2 + e);
+        const corner4Y = fround(b * x1 + d * y2 + f);
 
         // the bounding box of the corners
-        const left = min(min(corner1.x, corner2.x), min(corner3.x, corner4.x));
-        const top = min(min(corner1.y, corner2.y), min(corner3.y, corner4.y));
-        const right = max(max(corner1.x, corner2.x), max(corner3.x, corner4.x));
-        const bottom = max(max(corner1.y, corner2.y), max(corner3.y, corner4.y));
+        const left = min(min(corner1X, corner2X), min(corner3X, corner4X));
+        const top = min(min(corner1Y, corner2Y), min(corner3Y, corner4Y));
+        const right = max(max(corner1X, corner2X), max(corner3X, corner4X));
+        const bottom = max(max(corner1Y, corner2Y), max(corner3Y, corner4Y));
 
         return new g.Rect(left, top, right - left, bottom - top);
     };
