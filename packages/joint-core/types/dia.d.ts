@@ -1308,7 +1308,7 @@ export abstract class CellViewGeneric<T extends Cell> extends mvc.View<T, SVGEle
 
     cleanNodeCache(node: SVGElement): void
 
-    protected selectors: { [selector: string]: DOMElement | DOMElement[] };
+    protected selectors?: { [selector: string]: DOMElement | DOMElement[] };
 
     protected isEnclosedIn(area: g.Rect): boolean;
 

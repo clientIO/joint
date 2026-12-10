@@ -163,8 +163,9 @@ cylinder.set('z', (cylinder.attributes.z || 0) + 1);
 class CustomLinkView extends joint.dia.LinkView {
 
     getLineNode(): Element | null {
-        const node = this.selectors.line;
-        return Array.isArray(node) ? null : node;
+        const node = this.selectors?.line;
+        if (!node || Array.isArray(node)) return null;
+        return node;
     }
 }
 
@@ -356,8 +357,9 @@ class MyElement extends joint.dia.Element {
 class CustomElementView extends joint.dia.ElementView<MyElement> {
 
     getBodyNode(): Element | null {
-        const node = this.selectors.body;
-        return Array.isArray(node) ? null : node;
+        const node = this.selectors?.body;
+        if (!node || Array.isArray(node)) return null;
+        return node;
     }
 }
 
