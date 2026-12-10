@@ -1753,12 +1753,13 @@ const V = (function() {
         p.y = r.y + r.height;
         var corner4 = p.matrixTransform(matrix);
 
-        var minX = min(corner1.x, corner2.x, corner3.x, corner4.x);
-        var maxX = max(corner1.x, corner2.x, corner3.x, corner4.x);
-        var minY = min(corner1.y, corner2.y, corner3.y, corner4.y);
-        var maxY = max(corner1.y, corner2.y, corner3.y, corner4.y);
+        // the bounding box of the corners
+        const left = min(min(corner1.x, corner2.x), min(corner3.x, corner4.x));
+        const top = min(min(corner1.y, corner2.y), min(corner3.y, corner4.y));
+        const right = max(max(corner1.x, corner2.x), max(corner3.x, corner4.x));
+        const bottom = max(max(corner1.y, corner2.y), max(corner3.y, corner4.y));
 
-        return new g.Rect(minX, minY, maxX - minX, maxY - minY);
+        return new g.Rect(left, top, right - left, bottom - top);
     };
 
     V.transformPoint = function(p, matrix) {
