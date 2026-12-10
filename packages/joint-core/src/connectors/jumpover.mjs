@@ -9,18 +9,11 @@ var JUMP_SIZE = 5;
 // first one taken as default
 var JUMP_TYPES = ['arc', 'gap', 'cubic'];
 
-// default radius
-var RADIUS = 0;
-
 // takes care of math. error for case when jump is too close to end of line
 var CLOSE_PROXIMITY_PADDING = 1;
 
 // list of connector types not to jump over.
 var IGNORED_CONNECTORS = ['smooth'];
-
-// internal constants for round segment
-var _13 = 1 / 3;
-var _23 = 2 / 3;
 
 // distance under which two coordinates are considered equal
 const TOLERANCE = 1e-6;
@@ -287,12 +280,12 @@ function shouldFlipJump(line) {
 /**
  * Assemble `D` attribute of a SVG path by iterating given lines.
  * @param {g.line[]} lines source lines to use
- * @param {number} radius the radius
+ * @param {number} cornerRadius the size of the rounded corners (`0` for sharp corners)
  * @param {number} [jumpSize] the size of jump arc (length empty spot on a line), for the jump lines
  * @param {string} [jumpType] the type of the jumps, for the jump lines
  * @return {string}
  */
-function buildPath(lines, radius, jumpSize, jumpType) {
+function buildPath(lines, cornerRadius, jumpSize, jumpType) {
 
     var path = new g.Path();
     var segment;
@@ -380,12 +373,13 @@ function buildPath(lines, radius, jumpSize, jumpType) {
             }
 
         } else {
-            var nextLine = lines[index + 1];
-            if (radius == 0 || !nextLine || nextLine.isJump) {
-                segment = g.Path.createSegment('L', line.end);
-                path.appendSegment(segment);
+            // The route turns where a line is followed by another line.
+            // A jump always continues in the direction of its line.
+            const nextLine = lines[index + 1];
+            if (cornerRadius != 0 && nextLine && !nextLine.isJump) {
+                appendRoundedCorner(path, line, nextLine, cornerRadius);
             } else {
-                buildRoundedSegment(radius, path, line.end, line.start, nextLine.end);
+                path.appendSegment(g.Path.createSegment('L', line.end));
             }
         }
     });
@@ -393,25 +387,23 @@ function buildPath(lines, radius, jumpSize, jumpType) {
     return path;
 }
 
-function buildRoundedSegment(offset, path, curr, prev, next) {
-    var prevDistance = curr.distance(prev) / 2;
-    var nextDistance = curr.distance(next) / 2;
-
-    var startMove = -Math.min(offset, prevDistance);
-    var endMove = -Math.min(offset, nextDistance);
-
-    var roundedStart = curr.clone().move(prev, startMove).round();
-    var roundedEnd = curr.clone().move(next, endMove).round();
-
-    var control1 = new g.Point((_13 * roundedStart.x) + (_23 * curr.x), (_23 * curr.y) + (_13 * roundedStart.y));
-    var control2 = new g.Point((_13 * roundedEnd.x) + (_23 * curr.x), (_23 * curr.y) + (_13 * roundedEnd.y));
-
-    var segment;
-    segment = g.Path.createSegment('L', roundedStart);
-    path.appendSegment(segment);
-
-    segment = g.Path.createSegment('C', control1, control2, roundedEnd);
-    path.appendSegment(segment);
+// Draws `line` up to its end with the corner between `line` and `nextLine`
+// rounded, the way the `rounded` connector rounds its corners. The path ends
+// on `nextLine`, where the corner ends.
+function appendRoundedCorner(path, line, nextLine, cornerRadius) {
+    const corner = line.end;
+    const [cornerStart, cornerEnd] = [line.start, nextLine.end].map((lineEnd) => {
+        // the corner takes at most a half of each of the two lines
+        const size = Math.min(cornerRadius, corner.distance(lineEnd) / 2);
+        return corner.clone().move(lineEnd, -size).round();
+    });
+    // a quadratic Bézier curve controlled by `corner`, written as a cubic one
+    const [control1, control2] = [cornerStart, cornerEnd].map((point) => new g.Point(
+        (1 / 3) * point.x + (2 / 3) * corner.x,
+        (2 / 3) * corner.y + (1 / 3) * point.y
+    ));
+    path.appendSegment(g.Path.createSegment('L', cornerStart));
+    path.appendSegment(g.Path.createSegment('C', control1, control2, cornerEnd));
 }
 
 /**
@@ -444,7 +436,8 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
     var raw = opt.raw;
     var jumpSize = opt.size || JUMP_SIZE;
     var jumpType = opt.jump && ('' + opt.jump).toLowerCase();
-    var radius = opt.radius || RADIUS;
+    // the corners of the route are sharp unless a radius is set
+    const cornerRadius = opt.radius || 0;
     var ignoreConnectors = opt.ignoreConnectors || IGNORED_CONNECTORS;
 
     // grab the first jump type as a default if specified one is invalid
@@ -457,7 +450,7 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
     if (paperStates.get(paper).pending) {
         // The routes of the other links are not known yet,
         // the jumps are drawn once the paper has updated them.
-        return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
+        return buildPathWithoutJumps(sourcePoint, targetPoint, route, cornerRadius, raw);
     }
 
     var graph = paper.model;
@@ -465,7 +458,7 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
 
     // there is just one link, there is nothing to jump over
     if (allLinks.length === 1) {
-        return buildPathWithoutJumps(sourcePoint, targetPoint, route, radius, raw);
+        return buildPathWithoutJumps(sourcePoint, targetPoint, route, cornerRadius, raw);
     }
 
     var thisModel = linkView.model;
@@ -564,6 +557,6 @@ export const jumpover = function(sourcePoint, targetPoint, route, opt, linkView)
         return resultLines;
     }, []);
 
-    var path = buildPath(jumpingLines, radius, jumpSize, jumpType);
+    var path = buildPath(jumpingLines, cornerRadius, jumpSize, jumpType);
     return (raw) ? path : path.serialize();
 };
