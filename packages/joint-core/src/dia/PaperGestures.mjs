@@ -48,11 +48,22 @@ export class PaperGestures {
     onTouchStart(evt) {
         const { paper } = this;
         this.dropLostTouches(evt);
+        let counted = false;
         for (const touch of evt.changedTouches) {
             const pressEvt = normalizeEvent(assignTouch(new $.Event(evt, { target: touch.target }), touch));
             if (paper._guardsPress(pressEvt, paper.findView(pressEvt.target))) continue;
             this.addTouch(touch);
+            counted = true;
         }
+        if (!counted) return;
+        if (this.touches.size > 1) {
+            // Stopped here, the landing reaches neither the paper's touchstart handlers
+            // (the link label one included) nor content inside the paper.
+            evt.preventDefault();
+            evt.stopPropagation();
+        }
+        // With one touch down, a press that is still open belongs to a touch that ended unseen.
+        this.cancelPress(evt);
     }
 
     onTouchEnd(evt) {
@@ -70,7 +81,12 @@ export class PaperGestures {
         for (const touch of evt.changedTouches) {
             if (!this.paper.el.contains(touch.target)) this.addTouch(touch);
         }
-        return false;
+        const isGesture = this.touches.size > 1;
+        if (isGesture) evt.preventDefault();
+        // `normalizeEvent()` has put the landing touch's position on `evt`. The browser's event has
+        // none, so the press ends at the pressing touch's position when that touch is still down.
+        this.cancelPress(evt.originalEvent);
+        return isGesture;
     }
 
     // The paper opens a press on the touchstart of the touch that landed last.
@@ -79,6 +95,25 @@ export class PaperGestures {
         // A `Map` iterates its keys in insertion order, so the loop ends on the touch that landed last.
         for (const key of this.touches.keys()) id = key;
         this.press = { data, id };
+    }
+
+    // Ends the open press as if its touch had lifted. `evt` is the browser's touchstart of the touch that landed.
+    cancelPress(evt) {
+        const { press } = this;
+        if (!press || press.id === null) return;
+        this.press = null;
+        const cancelEvt = new $.Event(evt, {
+            type: 'touchcancel',
+            data: press.data,
+            pressCancelled: true
+        });
+        const touch = findTouch(evt.touches, press.id);
+        // The pressing touch is missing when it ended unseen, on a node removed from the document.
+        if (touch) {
+            cancelEvt.target = touch.target;
+            assignTouch(cancelEvt, touch);
+        }
+        this.paper.pointerup(cancelEvt);
     }
 
     guardTouchMove(evt) {

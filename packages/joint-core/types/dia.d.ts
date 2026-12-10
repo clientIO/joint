@@ -2189,6 +2189,13 @@ export class Paper extends mvc.View<Graph> {
 
     isDragging(evt: Event): boolean;
 
+    /**
+     * Whether the `*:pointerup` event `evt` ended a press because a second
+     * finger landed, not because the finger lifted. Use it in a
+     * `*:pointerup` handler to skip a press that became a two-finger gesture.
+     */
+    isPressCancelled(evt: Event): boolean;
+
     getComputedSize(): Size;
 
     getArea(): g.Rect;

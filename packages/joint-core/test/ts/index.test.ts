@@ -215,6 +215,10 @@ paper.on('element:pointerdblclick', function(elementView) {
     elementView.model.addPort({});
 });
 
+paper.on('element:pointerup', (_view, evt) => {
+    const cancelled: boolean = paper.isPressCancelled(evt);
+});
+
 paper.on('custom', () => {
     // do something
 });

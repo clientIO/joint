@@ -3663,7 +3663,7 @@ export const Paper = View.extend({
             this.trigger('blank:pointerup', normalizedEvt, localPoint.x, localPoint.y);
         }
 
-        if (!normalizedEvt.isPropagationStopped()) {
+        if (!normalizedEvt.isPropagationStopped() && !this.isPressCancelled(normalizedEvt)) {
             this.pointerclick(new $.Event(evt.originalEvent, {
                 type: 'click',
                 data: evt.data,
@@ -3962,6 +3962,10 @@ export const Paper = View.extend({
     // Returns true when a drag has been confirmed for `evt` (see `setDragging`).
     isDragging: function(evt) {
         return !!this.eventData(evt).isDragging;
+    },
+
+    isPressCancelled(evt) {
+        return !!evt.pressCancelled;
     },
 
     _guardsPress(evt, view) {
