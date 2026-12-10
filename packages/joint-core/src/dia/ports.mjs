@@ -705,19 +705,19 @@ export const elementPortPrototype = {
         return this;
     },
 
-    removePorts: function(portsForRemoval, opt) {
-        let ports = [];
+    removePorts: function(ports, opt) {
+        let items = [];
         let resolvedOpt = opt;
-        if (Array.isArray(portsForRemoval)) {
-            if (portsForRemoval.length === 0) return this;
-            const removedIds = new Set(portsForRemoval.map(port => util.isObject(port) ? port.id : port));
-            ports = util.toArray(this.prop(PORT_ITEMS_PATH)).filter(port => !removedIds.has(port.id));
+        if (Array.isArray(ports)) {
+            if (ports.length === 0) return this;
+            const removedIds = new Set(ports.map(port => util.isObject(port) ? port.id : port));
+            items = util.toArray(this.prop(PORT_ITEMS_PATH)).filter(port => !removedIds.has(port.id));
         } else {
-            // `removePorts(opt)` removes all ports
-            resolvedOpt = portsForRemoval;
+            // `removePorts(opt)` removes all ports: the first argument is the options
+            resolvedOpt = ports;
         }
         this.startBatch('port-remove');
-        this.prop(PORT_ITEMS_PATH, ports, { ...resolvedOpt, rewrite: true });
+        this.prop(PORT_ITEMS_PATH, items, { ...resolvedOpt, rewrite: true });
         this.stopBatch('port-remove');
         return this;
     },

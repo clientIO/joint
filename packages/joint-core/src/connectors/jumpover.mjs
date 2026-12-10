@@ -375,9 +375,9 @@ function buildPath(lines, cornerRadius, jumpSize, jumpType) {
         } else {
             // The route turns where a line is followed by another line.
             // A jump always continues in the direction of its line.
-            const nextLine = lines[index + 1];
-            if (cornerRadius != 0 && nextLine && !nextLine.isJump) {
-                appendRoundedCorner(path, line, nextLine, cornerRadius);
+            const isCorner = (index + 1 < lines.length) && !lines[index + 1].isJump;
+            if (cornerRadius != 0 && isCorner) {
+                appendRoundedCorner(path, line, lines[index + 1], cornerRadius);
             } else {
                 path.appendSegment(g.Path.createSegment('L', line.end));
             }
