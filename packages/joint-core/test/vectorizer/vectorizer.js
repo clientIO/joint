@@ -663,6 +663,66 @@ QUnit.module('vectorizer', function(hooks) {
         assert.deepEqual({ x: t.x, y: t.y }, { x: -2, y: 1 }, 'transform with rotate transformation returns correct point.');
     });
 
+    QUnit.test('V.transformRect - the same results as the DOM', function(assert) {
+
+        // The function does not use `SVGPoint.matrixTransform()` anymore, but has to return what it returns.
+        const svg = V('svg').node;
+        const domPoint = svg.createSVGPoint();
+        const transformWithDOM = function(x, y, matrix) {
+            domPoint.x = x;
+            domPoint.y = y;
+            return domPoint.matrixTransform(matrix);
+        };
+        const matrices = [
+            svg.createSVGMatrix(),
+            svg.createSVGMatrix().translate(100.123, -50.456),
+            svg.createSVGMatrix().scaleNonUniform(2.5, 0.3),
+            svg.createSVGMatrix().rotate(33.3),
+            svg.createSVGMatrix().translate(10, 20).rotate(-123.4).scaleNonUniform(1.7, 2.9).skewX(15),
+            svg.createSVGMatrix().flipX().skewY(-40).translate(1e-3, 1e5)
+        ];
+        // a deterministic generator
+        let seed = 1;
+        const random = function(min, max) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            return min + (seed / 4294967296) * (max - min);
+        };
+
+        let numRects = 0;
+        let numDifferentRects = 0;
+        matrices.forEach(function(matrix) {
+            for (let i = 0; i < 2000; i++) {
+                const range = [1, 100, 5000, 1e7][i % 4];
+                const x = random(-range, range);
+                const y = random(-range, range);
+                const width = random(0, 2 * range);
+                const height = random(0, 2 * range);
+                // the bounding box of the four transformed corners
+                const corners = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]].map(function(corner) {
+                    const transformed = transformWithDOM(corner[0], corner[1], matrix);
+                    return { x: transformed.x, y: transformed.y };
+                });
+                const xs = corners.map((corner) => corner.x);
+                const ys = corners.map((corner) => corner.y);
+                const minX = Math.min(...xs);
+                const minY = Math.min(...ys);
+                const rect = V.transformRect({ x, y, width, height }, matrix);
+                numRects++;
+                if (rect.x !== minX || rect.y !== minY || rect.width !== Math.max(...xs) - minX || rect.height !== Math.max(...ys) - minY) numDifferentRects++;
+            }
+        });
+
+        assert.equal(numRects, 12000);
+        assert.equal(numDifferentRects, 0);
+
+        // the result is a new rectangle and the argument is not changed
+        const inputRect = { x: 0, y: 0, width: 10, height: 20 };
+        const rect = V.transformRect(inputRect, svg.createSVGMatrix().translate(5, 6));
+        assert.ok(rect instanceof g.Rect);
+        assert.equal(rect.toString(), '5@6 15@26');
+        assert.deepEqual(inputRect, { x: 0, y: 0, width: 10, height: 20 });
+    });
+
     QUnit.test('findParentByClass', function(assert) {
 
         assert.equal(
