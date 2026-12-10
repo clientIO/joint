@@ -688,10 +688,11 @@ QUnit.module('linkTools', function(hooks) {
                     simulate.mouseup({ el: paper.el });
                     assert.ok(validate.calledOnce);
                     assert.ok(validate.calledOn(vertices));
-                    const [evt, view, toolView] = validate.firstCall.args;
-                    assert.ok(evt.ctrlKey);
+                    assert.equal(validate.firstCall.args.length, 1);
+                    const [{ event, view, tool }] = validate.firstCall.args;
+                    assert.ok(event.ctrlKey);
                     assert.equal(view, linkView);
-                    assert.equal(toolView, vertices);
+                    assert.equal(tool, vertices);
                     assert.equal(link.vertices().length, 0);
                     assert.ok(pointerdownSpy.calledOnce);
                     assert.equal(pointerdownSpy.firstCall.args[0], linkView);

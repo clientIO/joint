@@ -18,9 +18,17 @@ new linkTools.Vertices({
 
 new linkTools.Vertices({
     vertexAdding: {
-        validate: function(evt: dia.Event, linkView: dia.LinkView, toolView: linkTools.Vertices): boolean {
-            return this === toolView && linkView.model.isLink() && !(evt.ctrlKey || evt.metaKey);
+        validate: function({ event, view, tool }: linkTools.Vertices.ValidateParams): boolean {
+            return this === tool && view.model.isLink() && !(event.ctrlKey || event.metaKey);
         }
+    },
+});
+
+const validate: linkTools.Vertices.ValidateCallback = ({ event }) => !!event.shiftKey;
+new linkTools.Vertices({
+    vertexAdding: {
+        interactiveLinkNode: 'line',
+        validate
     },
 });
 
