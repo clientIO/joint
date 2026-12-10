@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { dia } from '@joint/core';
 import { useGraphStore } from './use-graph-store';
-import { mapCellToAttributes } from '../state/data-mapping';
+import { mapCellToAttributes, toCellRecord } from '../state/data-mapping';
 import type {
   ElementJSONInit,
   LinkJSONInit,
@@ -19,29 +19,36 @@ function isMissingId(id: CellId | null | undefined): id is null | undefined {
 }
 
 /**
- * Merges `next` over an existing cell record and writes the result onto the
- * `dia.Cell`, preserving the original `id` and `type`.
- * @template Element - element record shape
- * @template Link - link record shape
+ * Diff `patch` against the live cell record and write only the changed
+ * fields onto the `dia.Cell`. Writing the whole merged record would revert
+ * fields changed earlier in the same batch / `change:*` handler but not yet
+ * flushed into `graphProjection` (issue #3639).
  * @param diaCell - the live cell to write to
- * @param previous - the current record read from the store
- * @param next - the incoming partial/whole record
+ * @param liveRecord - record mapped from the live `diaCell` attributes
+ * @param patch - the incoming partial/whole record (updater return or direct record)
  * @param graph - graph used to map the merged record to cell attributes
+ * @param metadata - optional cell-set metadata forwarded to JointJS
  */
-function writeMergedCell<Element extends ElementJSONInit, Link extends LinkJSONInit>(
+function writeLiveCellPatch(
   diaCell: dia.Cell,
-  previous: Element | Link,
-  next: Element | Link,
+  liveRecord: ElementJSONInit | LinkJSONInit,
+  patch: ElementJSONInit | LinkJSONInit,
   graph: dia.Graph,
   metadata?: Record<string, unknown>
 ): void {
-  const merged = {
-    ...previous,
-    ...next,
-    id: previous.id,
-    type: previous.type,
-  };
-  diaCell.set(mapCellToAttributes(merged, graph), metadata);
+  const changed: Record<string, unknown> = {};
+  for (const key of Object.keys(patch)) {
+    if (key === 'id' || key === 'type') continue;
+    if (!Object.is(patch[key], liveRecord[key])) changed[key] = patch[key];
+  }
+  if (Object.keys(changed).length === 0) return;
+  const merged = { ...liveRecord, ...patch, id: liveRecord.id, type: liveRecord.type };
+  const attributes = mapCellToAttributes(merged, graph);
+  const write: Record<string, unknown> = {};
+  for (const key of Object.keys(changed)) {
+    if (key in attributes) write[key] = attributes[key];
+  }
+  if (Object.keys(write).length > 0) diaCell.set(write, metadata);
 }
 
 /**
@@ -102,13 +109,16 @@ export function useSetCell<
       // missing cell warns and no-ops.
       if (typeof argument2 === 'function') {
         const id = argument1 as CellId | null | undefined;
-        const previous = isMissingId(id) ? undefined : store.graphProjection.cells.get(id);
         const diaCell = isMissingId(id) ? undefined : graph.getCell(id);
-        if (!previous || !diaCell) {
+        if (!diaCell) {
           warnMissingSetterCell('setCell', id);
           return;
         }
-        writeMergedCell(diaCell, previous, argument2(previous), graph, argument3);
+        // Live state, not the projection snapshot: inside a transaction()
+        // batch or a synchronous change:* handler the projection record is
+        // stale (or absent for a just-added cell) — #3639.
+        const liveRecord = toCellRecord<Element, Link>(diaCell);
+        writeLiveCellPatch(diaCell, liveRecord, argument2(liveRecord), graph, argument3);
         return;
       }
 
@@ -121,13 +131,12 @@ export function useSetCell<
         warnMissingSetterCell('setCell', next.id);
         return;
       }
-      const previous = store.graphProjection.cells.get(next.id);
       const diaCell = graph.getCell(next.id);
-      if (!previous || !diaCell) {
+      if (!diaCell) {
         graph.addCell(mapCellToAttributes(next, graph), metadata);
         return;
       }
-      writeMergedCell(diaCell, previous, next, graph, metadata);
+      writeLiveCellPatch(diaCell, toCellRecord<Element, Link>(diaCell), next, graph, metadata);
     },
     [graph, store]
   );
@@ -188,14 +197,15 @@ export function useSetCellData<Data = Record<string, unknown>>(): SetCellData<Da
         warnMissingSetterCell('setCellData', id);
         return;
       }
-      const previous = store.graphProjection.cells.get(id);
       const diaCell = graph.getCell(id);
-      if (!previous || !diaCell) {
+      if (!diaCell) {
         warnMissingSetterCell('setCellData', id);
         return;
       }
       const nextData =
-        typeof dataOrUpdater === 'function' ? dataOrUpdater(previous.data) : dataOrUpdater;
+        typeof dataOrUpdater === 'function'
+          ? dataOrUpdater(diaCell.get('data'))
+          : dataOrUpdater;
       diaCell.set('data', nextData, metadata);
     },
     [graph, store]
