@@ -290,15 +290,24 @@ export const flattenObject = function(obj, delim, stop) {
     return ret;
 };
 
+// Returns a random (version 4) UUID, e.g. `3b241101-e2bb-4255-8caf-4136c566a962`.
 export const uuid = function() {
 
-    // credit: http://stackoverflow.com/posts/2117523/revisions
-
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-        var r = (Math.random() * 16) | 0;
-        var v = (c === 'x') ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-    });
+    let id = '';
+    for (let i = 0; i < 32; i++) {
+        // the 32 hexadecimal digits are written in groups of 8-4-4-4-12
+        if (i === 8 || i === 12 || i === 16 || i === 20) id += '-';
+        if (i === 12) {
+            // the version of the UUID
+            id += '4';
+            continue;
+        }
+        let digit = Math.floor(Math.random() * 16);
+        // the variant of the UUID: the two highest bits of this digit are `10`
+        if (i === 16) digit = (digit & 3) | 8;
+        id += digit.toString(16);
+    }
+    return id;
 };
 
 // Return a function returning pseudo-random numbers, the same sequence for the same `seed` (mulberry32):

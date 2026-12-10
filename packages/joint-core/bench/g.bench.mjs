@@ -26,6 +26,7 @@ const curve = new g.Curve({ x: 10, y: 20 }, { x: 100, y: 200 }, { x: 200, y: -10
 // an ellipse in the rectangle, made of four curves
 const path = new g.Path('M 160 20 C 242.77 20 310 64.82 310 120 C 310 175.18 242.77 220 160 220 C 77.23 220 10 175.18 10 120 C 10 64.82 77.23 20 160 20 Z');
 const pathOpt = { segmentSubdivisions: path.getSegmentSubdivisions() };
+const pathData = path.serialize();
 
 const points = [];
 const plainPoints = [];
@@ -84,6 +85,8 @@ bench
     .add('curve.bbox()', batch(() => curve.bbox()))
     .add('path.bbox(), 4 curves', batch(() => path.bbox()))
     .add('Curve.throughPoints(points), 8 points', batch(() => g.Curve.throughPoints(polyline.points)))
+    .add('new Path(pathData), 4 curves', batch(() => new g.Path(pathData)))
+    .add('Path.createSegment(type, x, y)', batch((i) => g.Path.createSegment('L', points[i].x, points[i].y)))
     .add('curve.getSubdivisions()', batch(() => curve.getSubdivisions()))
     .add('curve.length()', batch(() => curve.length()))
     .add('path.intersectionWithLine(line), 4 curves', batch((i) => path.intersectionWithLine(linesToCenter[i])))
