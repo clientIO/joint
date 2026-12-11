@@ -11,6 +11,12 @@ export interface ProviderOptions {
     shapeBufferDistance?: number;
     /** Spacing distance used for nudging apart overlapping corners and line segments of connectors. */
     idealNudgingDistance?: number;
+    /** libavoid's `nudgeOrthogonalSegmentsConnectedToShapes` routing option. Defaults to `true`. */
+    nudgeOrthogonalSegmentsConnectedToShapes?: boolean;
+    /** libavoid's `nudgeSharedPathsWithCommonEndPoint` routing option. Defaults to `true`. */
+    nudgeSharedPathsWithCommonEndPoint?: boolean;
+    /** libavoid's `nudgeOrthogonalTouchingColinearSegments` routing option. Defaults to `false`. */
+    nudgeOrthogonalTouchingColinearSegments?: boolean;
 }
 
 /**
