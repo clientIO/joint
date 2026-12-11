@@ -67,7 +67,7 @@ export const Element = Cell.extend({
                 const { x: x0, y: y0 } = this.get('position');
                 this.translate(x - x0, y - y0, opt);
             } else {
-                this.set('position', { x, y }, opt);
+                this.set('position', this._reuse('position', { x, y }), opt);
             }
 
             return this;
@@ -157,7 +157,7 @@ export const Element = Cell.extend({
         } else {
 
             this.startBatch('translate', opt);
-            this.set('position', translatedPosition, opt);
+            this.set('position', this._reuse('position', translatedPosition), opt);
             invoke(this.getEmbeddedCells(), 'translate', tx, ty, opt);
             this.stopBatch('translate', opt);
         }
@@ -305,7 +305,7 @@ export const Element = Cell.extend({
             }
 
             // Resize the element (before re-positioning it).
-            this.set('size', { width: width, height: height }, opt);
+            this.set('size', this._reuse('size', { width: width, height: height }), opt);
 
             // Finally, re-position the element.
             this.position(origin.x, origin.y, opt);
@@ -313,7 +313,7 @@ export const Element = Cell.extend({
         } else {
 
             // Resize the element.
-            this.set('size', { width: width, height: height }, opt);
+            this.set('size', this._reuse('size', { width: width, height: height }), opt);
         }
 
         this.stopBatch('resize', opt);
@@ -483,8 +483,8 @@ export const Element = Cell.extend({
 
         const { x, y, width, height } = bbox;
         this.set({
-            position: { x, y },
-            size: { width, height }
+            position: this._reuse('position', { x, y }),
+            size: this._reuse('size', { width, height })
         }, opt);
     },
 

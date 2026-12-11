@@ -1624,7 +1624,7 @@ export const LinkView = CellView.extend({
 
             case 'revert':
             default:
-                this.model.set(data.arrowhead, data.initialEnd, { ui: true });
+                this.model.set(data.arrowhead, this.model._reuse(data.arrowhead, data.initialEnd), { ui: true });
                 break;
         }
     },
@@ -1789,7 +1789,7 @@ export const LinkView = CellView.extend({
             end = { x: x, y: y };
         }
 
-        this.model.set(endType, end || { x: x, y: y }, { ui: true });
+        this.model.set(endType, this.model._reuse(endType, end || { x: x, y: y }), { ui: true });
 
         if (prevClosestView) {
             this.notify('link:snap:disconnect', evt, prevClosestView, prevClosestMagnet, endType);
@@ -1862,7 +1862,7 @@ export const LinkView = CellView.extend({
 
         data.eventTarget = target;
 
-        model.set(data.arrowhead, { x: x, y: y }, { ui: true });
+        model.set(data.arrowhead, model._reuse(data.arrowhead, { x: x, y: y }), { ui: true });
     },
 
     _connectArrowheadEnd: function(data = {}, x, y) {
@@ -1876,7 +1876,7 @@ export const LinkView = CellView.extend({
 
         // The link end is taken from the magnet under the pointer, not the proxy.
         const end = viewUnderPointer.getLinkEnd(magnetUnderPointer, x, y, model, arrowhead);
-        model.set(arrowhead, end, { ui: true });
+        model.set(arrowhead, model._reuse(arrowhead, end), { ui: true });
     },
 
     _beforeArrowheadMove: function(data) {

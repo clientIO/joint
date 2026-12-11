@@ -1,6 +1,7 @@
 import { Events } from './Events.mjs';
 import { Model } from './Model.mjs';
 import { extend, addMethodsUtil } from './mvcUtils.mjs';
+import { isSortedBy, keepSameItems } from '../util/immutable.mjs';
 import {
     assign,
     clone,
@@ -55,6 +56,10 @@ assign(Collection.prototype, Events, {
     // The default model for a collection is just a **Model**.
     // This should be overridden in most cases.
     model: Model,
+
+    // Whether the `models` array is replaced on a change (copy-on-write),
+    // instead of being changed in place. Experimental, see `dia.Graph`.
+    _immutable: false,
 
 
     // preinitialize is an empty function by default. You can override it with a function
@@ -176,11 +181,16 @@ assign(Collection.prototype, Events, {
             orderChanged = this.length !== set.length || this.models.some(function(m, index) {
                 return m !== set[index];
             });
-            this.models.length = 0;
-            splice(this.models, set, 0);
+            // An immutable collection keeps its array when it holds the same models.
+            if (!this._immutable || orderChanged) {
+                this._detachModels();
+                this.models.length = 0;
+                splice(this.models, set, 0);
+            }
             this.length = this.models.length;
         } else if (toAdd.length) {
             if (sortable) sort = true;
+            this._detachModels();
             splice(this.models, toAdd, at == null ? this.length : at);
             this.length = this.models.length;
         }
@@ -290,7 +300,15 @@ assign(Collection.prototype, Events, {
 
         // Run sort based on type of `comparator`.
         if (length === 1 || isString(comparator)) {
-            this.models = this.sortBy(comparator);
+            // An immutable collection keeps its array when the order does not change,
+            // and does not sort the models that are in order (a model added to the end).
+            if (!this._immutable) {
+                this.models = this.sortBy(comparator);
+            } else if (isString(comparator) || !isSortedBy(this.models, comparator)) {
+                this.models = keepSameItems(this.models, this.sortBy(comparator));
+            }
+        } else if (this._immutable) {
+            this.models = keepSameItems(this.models, this.models.slice().sort(comparator));
         } else {
             this.models.sort(comparator);
         }
@@ -383,6 +401,12 @@ assign(Collection.prototype, Events, {
         this._byCid = new Map();
     },
 
+    // Called before the `models` array is changed in place. An immutable
+    // collection continues with a copy, so the array read earlier stays as it was.
+    _detachModels: function() {
+        if (this._immutable) this.models = this.models.slice();
+    },
+
     // Prepare a hash of attributes (or other model) to be added to this
     // collection.
     _prepareModel: function(attrs, options) {
@@ -413,6 +437,8 @@ assign(Collection.prototype, Events, {
             var model = this.get(models[i]);
             if (!model) continue;
 
+            // The array is copied once, and only when there is a model to remove.
+            if (removed.length === 0) this._detachModels();
             var index = this.models.indexOf(model);
             this.models.splice(index, 1);
             this.length--;

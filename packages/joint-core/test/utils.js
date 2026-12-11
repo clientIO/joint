@@ -345,3 +345,17 @@ window.fixtures = {
         fixtureEl.style.left = '';
     }
 };
+
+// Freezes a plain object or an array with everything nested in it, so that
+// a write that changes it in place throws. Class instances are left alone.
+const deepFrozenValues = new WeakSet();
+
+window.deepFreeze = function(value) {
+    const isContainer = Array.isArray(value) || joint.util.isPlainObject(value);
+    // A value frozen by somebody else may still hold values that are not.
+    if (!isContainer || deepFrozenValues.has(value)) return value;
+    deepFrozenValues.add(value);
+    Object.freeze(value);
+    Object.values(value).forEach(window.deepFreeze);
+    return value;
+};

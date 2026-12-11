@@ -3,6 +3,7 @@ import V from '../V/index.mjs';
 import { Rect, Point } from '../g/index.mjs';
 import * as Port from '../layout/ports/port.mjs';
 import * as PortLabel from '../layout/ports/portLabel.mjs';
+import { hasSameData, reuseEqual } from '../util/immutable.mjs';
 
 const DEFAULT_PORT_POSITION_NAME = 'left';
 const DEFAULT_ABSOLUTE_PORT_POSITION_NAME = 'absolute';
@@ -670,6 +671,49 @@ export const elementPortPrototype = {
 
     generatePortId: function() {
         return this.generateId();
+    },
+
+    /**
+     * Completes the attributes an immutable element is about to set: each port
+     * gets an id before the value is compared and stored. The element shares the
+     * port objects with the passed JSON, so the ids are written to copies
+     * (`_validatePorts()` writes them in place for the other elements).
+     * @param {object} attributes
+     * @returns {object} `attributes`, or a copy of them with the ports that have ids
+     * @private
+     */
+    _completeAttributes: function(attributes) {
+        const ports = attributes.ports;
+        if (!ports) return attributes;
+        const items = this._withPortIds(util.toArray(ports.items));
+        if (!items) return attributes;
+        // The same ports written again (the same JSON) are not a change.
+        const portsWithIds = reuseEqual(this.get('ports'), util.assign({}, ports, { items }));
+        return util.assign({}, attributes, { ports: portsWithIds });
+    },
+
+    /**
+     * A port without an id that holds the same data as the current port at
+     * its index is that port, and keeps its id. The others get a new id.
+     * @param {Array<object>} ports
+     * @returns {Array<object> | null} the ports, each with an id, or `null` when no id is missing
+     * @private
+     */
+    _withPortIds: function(ports) {
+        const needsId = (port) => util.isObject(port) && !this._isValidPortId(port.id);
+        if (!ports.some(needsId)) return null;
+        const currentPorts = util.toArray((this.get('ports') || {}).items);
+        const usedIds = new Set(ports.filter(util.isObject).map((port) => port.id));
+        return ports.map((port, index) => {
+            if (!needsId(port)) return port;
+            const currentPort = currentPorts[index];
+            const isCurrentPort = util.isObject(currentPort)
+                && !usedIds.has(currentPort.id)
+                && hasSameData(currentPort, util.assign({}, port, { id: currentPort.id }));
+            if (!isCurrentPort) return util.assign({}, port, { id: this.generatePortId() });
+            usedIds.add(currentPort.id);
+            return currentPort;
+        });
     },
 
     /**

@@ -9,6 +9,7 @@ import {
     omit,
     uuid,
     isEmpty,
+    isPlainObject,
     assign,
     uniq,
     toArray,
@@ -33,6 +34,7 @@ import { attributes } from './attributes/index.mjs';
 import * as g from '../g/index.mjs';
 import { config } from '../config/index.mjs';
 import { CELL_MARKER } from './symbols.mjs';
+import { hasSameData, isIndexKey, mergeIn, mergeShared, reuseEqual, unsetIn } from '../util/immutable.mjs';
 
 // Cell base model.
 // --------------------------
@@ -43,23 +45,67 @@ const attributesMerger = function(a, b) {
     }
 };
 
+// How an immutable cell merges the passed attributes into its defaults: the
+// passed values are kept by reference, and (like `attributesMerger`) an array
+// of the defaults is replaced, unless the `mergeArrays` option is used.
+const SHARED_DEFAULTS = { prefersSource: true, replacesArrays: true };
+const SHARED_DEFAULTS_MERGE_ARRAYS = { prefersSource: true };
+
+// Returns the record with `value` written at `path` by the rules of
+// `cell.prop(path, value)`. Only the containers along the path are copied.
+function writePath(record, path, value, rewrite, isStringPath) {
+    if (!rewrite) return mergeIn(record, path, value, isStringPath);
+    // Rewrite mode replaces the value at the path instead of merging into it.
+    // A value that holds the same data is kept, so that nothing changes.
+    if (value !== undefined && hasSameData(getByPath(record, path, '/'), value)) return record;
+    return mergeIn(unsetIn(record, path), path, value, isStringPath);
+}
+
 export const Cell = Model.extend({
 
     cidPrefix: 'c',
 
     // Default attributes are merged deeply instead of shallowly.
     _setDefaults: function(ctorAttributes, options) {
-        let attributes;
-        const attributeDefaults = result(this, 'defaults');
-        if (attributeDefaults) {
-            const customizer = (options && options.mergeArrays === true)
-                ? false
-                : config.cellDefaultsMergeStrategy || attributesMerger;
-            attributes = merge({}, attributeDefaults, ctorAttributes, customizer);
-        } else {
-            attributes = ctorAttributes;
-        }
+        const attributes = this._withDefaults(ctorAttributes, options);
         this.set(attributes, options);
+    },
+
+    // Returns the attributes merged into the defaults of the cell.
+    _withDefaults: function(attributes, options) {
+        const attributeDefaults = result(this, 'defaults');
+        if (!attributeDefaults) return attributes;
+        const mergesArrays = Boolean(options && options.mergeArrays === true);
+        const customStrategy = mergesArrays ? null : config.cellDefaultsMergeStrategy;
+        if (this._immutable && !customStrategy) {
+            // The defaults are copied (they belong to the class), the passed attributes are shared.
+            const source = isPlainObject(attributes) ? attributes : assign({}, attributes);
+            const mode = mergesArrays ? SHARED_DEFAULTS_MERGE_ARRAYS : SHARED_DEFAULTS;
+            return mergeShared(cloneDeep(attributeDefaults), source, mode);
+        }
+        const customizer = mergesArrays ? false : (customStrategy || attributesMerger);
+        return merge({}, attributeDefaults, attributes, customizer);
+    },
+
+    // A setter builds its value from the arguments (`position(x, y)`), so the
+    // caller cannot pass "the same reference". An immutable cell, which compares
+    // by reference, gets the current value back when the new one holds the same data.
+    _reuse: function(key, value) {
+        if (!this._immutable) return value;
+        return reuseEqual(this.attributes[key], value);
+    },
+
+    /**
+     * @private
+     * @description The attributes to set, each one passed through `_reuse()`.
+     */
+    _reuseAll: function(attributes) {
+        if (!this._immutable) return attributes;
+        const reused = {};
+        for (const key in attributes) {
+            reused[key] = this._reuse(key, attributes[key]);
+        }
+        return reused;
     },
 
     translate: function(dx, dy, opt) {
@@ -359,7 +405,7 @@ export const Cell = Model.extend({
                 // We keep all element ids after link ids.
                 embeds[cell.isLink() ? 'unshift' : 'push'](cell.id);
             });
-            this.set('embeds', uniq(embeds), opt);
+            this.set('embeds', this._reuse('embeds', uniq(embeds)), opt);
         }
         this.stopBatch(batchName, opt);
     },
@@ -370,7 +416,8 @@ export const Cell = Model.extend({
         cells.forEach(cell => cell.unset('parent', opt));
         // Only update embeds attribute if config allows (backwards compatibility)
         if (config.storeEmbeds !== false) {
-            this.set('embeds', without(this.get('embeds'), ...cells.map(cell => cell.id)), opt);
+            const embeds = without(this.get('embeds'), ...cells.map(cell => cell.id));
+            this.set('embeds', this._reuse('embeds', embeds), opt);
         }
         this.stopBatch(batchName, opt);
     },
@@ -582,12 +629,30 @@ export const Cell = Model.extend({
                 var property = pathArray[0];
                 var pathArrayLength = pathArray.length;
 
+                var isImmutable = this._immutable;
+                // An immutable cell takes a function as an updater: it gets the
+                // current value at the path and returns the one that replaces it.
+                var isUpdater = isImmutable && typeof value === 'function';
+                if (isUpdater) {
+                    value = value(getByPath(this.attributes, pathArray, delim));
+                }
+
                 const options = opt || {};
                 options.propertyPath = path;
                 options.propertyValue = value;
                 options.propertyPathArray = pathArray;
                 if (!('rewrite' in options)) {
                     options.rewrite = false;
+                }
+                var rewrite = options.rewrite || isUpdater;
+
+                // A path without a property sets nothing, as `set()` without a key.
+                if (isImmutable && property == null) return this;
+                // A custom merge strategy sees the whole update, as built below.
+                if (isImmutable && !config.cellMergeStrategy) {
+                    const record = writePath(this.attributes, pathArray, value, rewrite, _isString);
+                    // The object form stores the value as it is (no updater call).
+                    return this.set({ [property]: record[property] }, options);
                 }
 
                 var update = {};
@@ -600,8 +665,7 @@ export const Cell = Model.extend({
 
                 for (var i = 1; i < pathArrayLength; i++) {
                     var pathItem = pathArray[i];
-                    var isArrayIndex = Number.isFinite(_isString ? Number(pathItem) : pathItem);
-                    initializer = initializer[prevProperty] = isArrayIndex ? [] : {};
+                    initializer = initializer[prevProperty] = isIndexKey(pathItem, _isString) ? [] : {};
                     prevProperty = pathItem;
                 }
 
@@ -611,12 +675,14 @@ export const Cell = Model.extend({
                 var baseAttributes = merge({}, this.attributes);
                 // if rewrite mode enabled, we replace value referenced by path with
                 // the new one (we don't merge).
-                options.rewrite && unsetByPath(baseAttributes, path, '/');
+                rewrite && unsetByPath(baseAttributes, path, '/');
 
                 // Merge update with the model attributes.
                 var attributes = merge(baseAttributes, update, config.cellMergeStrategy);
                 // Finally, set the property to the updated attributes.
-                return this.set(property, attributes[property], options);
+                if (!isImmutable) return this.set(property, attributes[property], options);
+                // The object form stores the value as it is (no updater call).
+                return this.set({ [property]: this._reuse(property, attributes[property]) }, options);
 
             } else {
 
@@ -635,14 +701,20 @@ export const Cell = Model.extend({
 
         // Create a new object containing only the changed attributes.
         const changedAttributes = {};
+        const isShared = this._immutable && !config.cellMergeStrategy;
         for (const key in props) {
+            if (isShared) {
+                // Merge into the current value, sharing every branch the new value does not touch.
+                changedAttributes[key] = mergeShared(this.attributes[key], props[key]);
+                continue;
+            }
             // Merging the values of changed attributes with the current ones.
             const { changedValue } = merge(
                 merge({}, { changedValue: this.attributes[key] }),
                 { changedValue: props[key] },
                 config.cellMergeStrategy
             );
-            changedAttributes[key] = changedValue;
+            changedAttributes[key] = this._reuse(key, changedValue);
         }
 
         return this.set(changedAttributes, options);
@@ -670,6 +742,11 @@ export const Cell = Model.extend({
         var nestedPath = pathArray.slice(1);
         var propertyValue = this.get(property);
         if (propertyValue === undefined || propertyValue === null) return this;
+
+        if (this._immutable) {
+            return this.set({ [property]: unsetIn(propertyValue, nestedPath) }, opt);
+        }
+
         propertyValue = cloneDeep(propertyValue);
 
         unsetByPath(propertyValue, nestedPath, '/');
