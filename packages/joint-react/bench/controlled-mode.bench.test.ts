@@ -76,6 +76,7 @@ function createControlledScenario(count: number): ControlledScenario {
   store.setOnIncrementalCellsChange(() => {
     counter.count += 1;
   });
+  store.connect();
 
   return { graph, store, cells, counter };
 }

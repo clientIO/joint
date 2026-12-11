@@ -20,6 +20,7 @@ describe('data edits notify synchronously; layout changes coalesce', () => {
   it('notifies a cell subscriber synchronously for a data change', () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
     graph.addCell({
       id: 'el-1',
       type: ELEMENT_MODEL_TYPE,
@@ -47,6 +48,7 @@ describe('data edits notify synchronously; layout changes coalesce', () => {
   it('coalesces a layout (position) change onto a microtask (drag)', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
     graph.addCell({
       id: 'el-1',
       type: ELEMENT_MODEL_TYPE,

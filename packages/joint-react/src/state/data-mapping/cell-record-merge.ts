@@ -5,6 +5,26 @@ import { isShallowEqual, isPositionEqual, isSizeEqual } from '../../utils/select
 import { mapAttributesToElement } from './element-mapper';
 import { mapAttributesToLink } from './link-mapper';
 
+/**
+ * Whether two label maps hold the same labels, each compared shallowly.
+ * @param previous - label map of the previous record
+ * @param next - label map freshly mapped from the graph
+ * @returns `true` when the maps are interchangeable
+ */
+function isLabelMapEqual(
+  previous: LinkJSONInit['labelMap'],
+  next: LinkJSONInit['labelMap']
+): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  const nextIds = Object.keys(next);
+  if (nextIds.length !== Object.keys(previous).length) return false;
+  for (const id of nextIds) {
+    if (!isShallowEqual(previous[id], next[id])) return false;
+  }
+  return true;
+}
+
 /* eslint-disable sonarjs/cognitive-complexity -- ref-identity fast paths are
    intentionally inlined here; splitting them would defeat the optimization. */
 /**
@@ -38,18 +58,25 @@ function mergeCellRecord<Element extends ElementJSONInit, Link extends LinkJSONI
     ? previousPosition
     : nextPosition;
   const mergedSize = isSizeEqual(previousSize, nextSize) ? previousSize : nextSize;
+  // Mapped anew from the link's labels on every write.
+  const previousLabelMap = (previous as LinkJSONInit).labelMap;
+  const nextLabelMap = (next as LinkJSONInit).labelMap;
+  const mergedLabelMap = isLabelMapEqual(previousLabelMap, nextLabelMap)
+    ? previousLabelMap
+    : nextLabelMap;
 
   if (
     mergedData === previousData &&
     mergedPosition === previousPosition &&
-    mergedSize === previousSize
+    mergedSize === previousSize &&
+    mergedLabelMap === previousLabelMap
   ) {
     const previousKeys = Object.keys(previous);
     const nextKeys = Object.keys(next);
     if (previousKeys.length === nextKeys.length) {
       let allMatch = true;
       for (const key of nextKeys) {
-        if (key === 'data' || key === 'position' || key === 'size') continue;
+        if (key === 'data' || key === 'position' || key === 'size' || key === 'labelMap') continue;
         if (previous[key] !== next[key]) {
           allMatch = false;
           break;
@@ -59,12 +86,15 @@ function mergeCellRecord<Element extends ElementJSONInit, Link extends LinkJSONI
     }
   }
 
-  return {
-    ...next,
-    data: mergedData,
-    position: mergedPosition,
-    size: mergedSize,
-  } as Element | Link;
+  // Only the keys `next` has: a link has no `position` or `size`, and adding
+  // them as `undefined` would make its record differ from the next mapping on
+  // every write.
+  const merged: AnyCellRecord = { ...next };
+  if (mergedData !== nextData) merged.data = mergedData;
+  if (mergedPosition !== nextPosition) (merged as ElementJSONInit).position = mergedPosition;
+  if (mergedSize !== nextSize) (merged as ElementJSONInit).size = mergedSize;
+  if (mergedLabelMap !== nextLabelMap) (merged as LinkJSONInit).labelMap = mergedLabelMap;
+  return merged as Element | Link;
 }
 /* eslint-enable sonarjs/cognitive-complexity */
 
