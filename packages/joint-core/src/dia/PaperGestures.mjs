@@ -92,7 +92,7 @@ export class PaperGestures {
             evt.stopPropagation();
         }
         // A second touch ends the open press. With one touch down, an open press belongs to a touch
-        // whose `touchend` never reached the document.
+        // whose `touchend` did not reach the paper's `pointerup()`.
         this.cancelPress(evt);
     }
 
@@ -162,8 +162,8 @@ export class PaperGestures {
         if (!press) return false;
         const start = this.touches.get(press.id);
         const touch = findTouch(evt.changedTouches, press.id);
-        // With no entry in the map, the pressing touch has been released and its `touchend` never reached
-        // the document. A touch in the event with the same identifier is then a different finger.
+        // With no entry in the map, the pressing touch has been released and its `touchend` did not reach
+        // the paper's `pointerup()`. A touch in the event with the same identifier is then a different finger.
         if (!start || !touch) return true;
         // Once the press has moved, it keeps moving, also when the touch returns to where it started.
         return dragDistance > 0
@@ -261,7 +261,7 @@ export class PaperGestures {
             pressCancelled: true
         });
         const touch = findTouch(evt.touches, press.id);
-        // The pressing touch is missing when it was released on a node removed from the document.
+        // The pressing touch is missing when its `touchend` did not reach the paper's `pointerup()`.
         if (touch) {
             cancelEvt.target = touch.target;
             assignTouch(cancelEvt, touch);

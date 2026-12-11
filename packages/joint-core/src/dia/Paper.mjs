@@ -55,7 +55,7 @@ import * as anchors from '../anchors/index.mjs';
 
 import $ from '../mvc/Dom/index.mjs';
 import { GridLayerView } from './GridLayerView.mjs';
-import { getEventTargetInRootOf } from './event-target.mjs';
+import { elementFromPoint, getEventTargetInRootOf } from './event-target.mjs';
 
 const paperLayers = {
     GRID: 'grid',
@@ -702,6 +702,9 @@ export const Paper = View.extend({
         this._startObservingElementSize();
         this.startListening();
         this._gestures = this.options.touchGestures ? new PaperGestures(this) : null;
+        this._presses = [];
+        this._pressNodeEvents = null;
+        this._onPressNodeTouch = this._onPressNodeTouch.bind(this);
 
         // Mouse wheel events buffer
         this._mw_evt_buffer = {
@@ -3577,7 +3580,7 @@ export const Paper = View.extend({
                 if (magnetEvt.isPropagationStopped()) {
                     // `magnet:pointermove` and `magnet:pointerup` events must be fired
                     if (isContextMenu) return;
-                    this.delegateDragEvents(view, magnetEvt.data);
+                    this.delegateDragEvents(view, magnetEvt.data, evt);
                     return;
                 }
                 evt.data = magnetEvt.data;
@@ -3599,7 +3602,7 @@ export const Paper = View.extend({
                 this.trigger('blank:pointerdown', evt, localPoint.x, localPoint.y);
             }
 
-            this.delegateDragEvents(view, evt.data);
+            this.delegateDragEvents(view, evt.data, evt);
         }
 
     },
@@ -3650,9 +3653,15 @@ export const Paper = View.extend({
 
         this.undelegateDocumentEvents();
 
-        const clickTarget = getEventTargetInRootOf(this.el, evt);
+        let clickTarget = getEventTargetInRootOf(this.el, evt);
 
         var normalizedEvt = normalizeEvent(evt);
+
+        // A touch event's target is the node the touch started on. When that node is out of the document,
+        // the click goes to the node under the touch, which is what a mouse event's target is.
+        if (evt.type.startsWith('touch') && !clickTarget.isConnected) {
+            clickTarget = elementFromPoint(this.el, normalizedEvt.clientX, normalizedEvt.clientY) || clickTarget;
+        }
 
         var localPoint = this.snapToGrid(normalizedEvt.clientX, normalizedEvt.clientY);
 
@@ -3948,12 +3957,45 @@ export const Paper = View.extend({
         return [normalizedEvt, x, y];
     },
 
-    delegateDragEvents: function(view, data) {
+    delegateDragEvents(view, data, evt) {
 
         data || (data = {});
         this._gestures?.startPress(data);
         this.eventData({ data: data }, { sourceView: view || null, mousemoved: 0 });
         this.delegateDocumentEvents(null, data);
+        this._presses.push(data);
+        if (evt?.type === 'touchstart') this._delegatePressNodeEvents(evt.target);
+    },
+
+    // A touch sends its events to the node it started on. From a node that is out of the document
+    // they do not reach the document listeners, so the paper also listens on the pressed node.
+    _delegatePressNodeEvents(node) {
+        if (!this._pressNodeEvents) this._pressNodeEvents = new AbortController();
+        const { signal } = this._pressNodeEvents;
+        for (const event of Object.keys(result(this, 'documentEvents'))) {
+            if (!event.startsWith('touch')) continue;
+            // A `touchmove` listener on the document is passive by default, so this one is passive too.
+            node.addEventListener(event, this._onPressNodeTouch, { signal, passive: event === 'touchmove' });
+        }
+    },
+
+    _onPressNodeTouch(evt) {
+        // The document listeners handle an event whose path reaches the document. The path is set when
+        // the dispatch starts, so it still includes the document when the node leaves it during the event.
+        if (evt.composedPath().includes(document)) return;
+        const method = result(this, 'documentEvents')[evt.type];
+        const handler = typeof method === 'function' ? method : this[method];
+        // Every open press gets the event, as it does from the document listeners.
+        for (const data of this._presses) {
+            handler.call(this, new $.Event(evt, { data }));
+        }
+    },
+
+    undelegateDocumentEvents() {
+        this._presses = [];
+        this._pressNodeEvents?.abort();
+        this._pressNodeEvents = null;
+        return View.prototype.undelegateDocumentEvents.call(this);
     },
 
     // Mark `evt` as belonging to an active drag. Called from each
