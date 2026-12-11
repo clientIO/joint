@@ -84,6 +84,7 @@
     "./index.js",
     "./joint.mjs",
     "./LICENSE",
+    "./THIRD-PARTY-NOTICES",
     "./README.md",
     "./CHANGELOG.md"
   ],
