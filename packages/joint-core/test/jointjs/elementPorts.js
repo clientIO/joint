@@ -203,6 +203,30 @@ QUnit.module('element ports', function() {
             assert.equal(shape.getPorts().length, 0);
         });
 
+        QUnit.test('removePorts - should return the element when given no ports to remove', function(assert) {
+
+            var shape = create({ items: [{ id: 'aaa', 'group_id': 'in' }] });
+
+            assert.equal(shape.removePorts([]), shape);
+            assert.equal(shape.getPorts().length, 1);
+        });
+
+        QUnit.test('removePorts - should not modify the passed options', function(assert) {
+
+            var shape = create({ items: [
+                { id: 'aaa', 'group_id': 'in' },
+                { id: 'bbb', 'group_id': 'in' }
+            ] });
+
+            var opt = { custom: true };
+            shape.removePorts([{ id: 'aaa' }], opt);
+            assert.deepEqual(opt, { custom: true });
+
+            shape.removePorts(opt);
+            assert.deepEqual(opt, { custom: true });
+            assert.equal(shape.getPorts().length, 0);
+        });
+
         QUnit.test('getPortIndex', function(assert) {
 
             var idObject = {};

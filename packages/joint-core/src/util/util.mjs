@@ -280,15 +280,24 @@ export const flattenObject = function(obj, delim, stop) {
     return ret;
 };
 
+// Returns a random (version 4) UUID, e.g. `3b241101-e2bb-4255-8caf-4136c566a962`.
 export const uuid = function() {
 
-    // credit: http://stackoverflow.com/posts/2117523/revisions
-
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-        var r = (Math.random() * 16) | 0;
-        var v = (c === 'x') ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-    });
+    let id = '';
+    for (let i = 0; i < 32; i++) {
+        // the 32 hexadecimal digits are written in groups of 8-4-4-4-12
+        if (i === 8 || i === 12 || i === 16 || i === 20) id += '-';
+        if (i === 12) {
+            // the version of the UUID
+            id += '4';
+            continue;
+        }
+        let digit = Math.floor(Math.random() * 16);
+        // the variant of the UUID: the two highest bits of this digit are `10`
+        if (i === 16) digit = (digit & 3) | 8;
+        id += digit.toString(16);
+    }
+    return id;
 };
 
 // Generates global unique id and stores it as a property of the object, if provided.
@@ -824,10 +833,9 @@ export const breakText = function(text, size, styles = {}, opt = {}) {
 
 const UNSAFE_HTML_ELEMENTS = 'script, iframe, frame, frameset, object, embed, base, meta, link, noscript, animate, set';
 
-// Sanitize HTML
-// Based on https://gist.github.com/ufologist/5a0da51b2b9ef1b861c30254172ac3c9
-// Parses a string into an array of DOM nodes.
-// Then outputs it back as a string.
+// Returns the `html` without the elements listed in `UNSAFE_HTML_ELEMENTS`
+// and without the attributes checked below. It is a fixed denylist, not a complete sanitizer.
+// The string is parsed into an element, cleaned up there and serialized back.
 export const sanitizeHTML = function(html) {
 
     // Ignores tags that are invalid inside a <div> tag (e.g. <body>, <head>)
@@ -846,8 +854,8 @@ export const sanitizeHTML = function(html) {
             const attrName = name.toLowerCase();
             // eslint-disable-next-line no-control-regex
             const value = node.getAttribute(name).replace(/[\u0000-\u0020\u007F]/g, '').toLowerCase();
-            // Remove attribute names that start with "on" (e.g. onload, onerror...).
-            // Remove attribute values that start with "javascript:" pseudo protocol (e.g. `href="javascript:alert(1)"`).
+            // Drop the event handlers (`on*`), `srcdoc` and every attribute
+            // whose value is a `javascript:`, `data:` or `vbscript:` URL.
             if (attrName.startsWith('on') || attrName === 'srcdoc' || value.startsWith('javascript:') || value.startsWith('data:') || value.startsWith('vbscript:')) {
                 node.removeAttribute(name);
             }
