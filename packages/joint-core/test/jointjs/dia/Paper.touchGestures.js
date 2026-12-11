@@ -433,7 +433,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.deepEqual(results, [false]);
         });
 
-        QUnit.test('with the option off a second finger drags the element and its release ends the drag', function(assert) {
+        QUnit.test('with the option off a second finger moves and ends the open press', function(assert) {
             createPaper();
             pressAndDrag(330);
             startSecond(330);

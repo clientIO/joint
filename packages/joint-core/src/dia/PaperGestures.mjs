@@ -253,7 +253,7 @@ export class PaperGestures {
     cancelPress(evt) {
         const { press } = this;
         if (!press) return;
-        // Cleared first, so that `pointerup()` does not take the cancel event for another touch's release.
+        // The press is cleared first, so that `isTouchEndIgnored()` does not take the cancel event for another touch's release.
         this.press = null;
         const cancelEvt = new $.Event(evt, {
             type: 'touchcancel',
