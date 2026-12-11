@@ -14,7 +14,10 @@ import type { LayerRecord } from '../../types/layer.types';
 /** The result of a controlled sync that had nothing to apply. */
 const NOTHING_TO_SYNC: ControlledSyncResult = { areCellsApplied: true, hasOutsideLayerChange: false };
 
-/** Cells array accepted by GraphProvider. */
+/**
+ * Cells array accepted by GraphProvider.
+ * @inline
+ */
 type ProviderCells<Element extends ElementJSONInit, Link extends LinkJSONInit> = ReadonlyArray<
   Element | Link
 >;
