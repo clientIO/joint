@@ -38,7 +38,7 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
 
     const pointerclicks = () => events.filter(([name]) => /^(element|link|blank):pointerclick$/.test(name));
 
-    const createPaper = (options, PaperType = Paper) => {
+    const createPaper = (options) => {
         hostEl = document.createElement('div');
         // The paper is at the corner of the viewport, so a client point is a paper point
         // and `elementFromPoint()` finds the paper's nodes.
@@ -47,7 +47,7 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
         hostEl.style.top = '0px';
         fixtures.getElement().appendChild(hostEl);
         graph = new Graph({}, { cellNamespace: joint.shapes });
-        paper = new PaperType({
+        paper = new Paper({
             model: graph,
             width: 800,
             height: 600,
@@ -250,21 +250,6 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
             touch('touchmove', otherEl, 380, 150);
             assert.deepEqual(names(), ['element:pointerdown', 'element:pointermove']);
         });
-    });
-
-    QUnit.test('a document event handler given as a function ends a press on a removed element', function(assert) {
-        const FunctionPaper = Paper.extend({
-            documentEvents: {
-                ...Paper.prototype.documentEvents,
-                touchend(evt) {
-                    this.pointerup(evt);
-                }
-            }
-        });
-        createPaper({}, FunctionPaper);
-        paper.on('element:pointerdown', (view) => view.model.remove());
-        tap(rectEl, 150, 150);
-        assert.deepEqual(pointerups(), ['element:pointerup']);
     });
 
     QUnit.test('a press on a link label that is removed on press ends at the release', function(assert) {

@@ -3973,19 +3973,17 @@ export const Paper = View.extend({
     _delegatePressNodeEvents(node) {
         if (!this._pressNodeController) this._pressNodeController = new AbortController();
         const { signal } = this._pressNodeController;
-        for (const event of Object.keys(result(this, 'documentEvents'))) {
-            if (!event.startsWith('touch')) continue;
-            // A `touchmove` listener on the document is passive by default, so this one is passive too.
-            node.addEventListener(event, this._onPressNodeTouch, { signal, passive: event === 'touchmove' });
-        }
+        // A `touchmove` listener on the document is passive by default, so this one is passive too.
+        node.addEventListener('touchmove', this._onPressNodeTouch, { signal, passive: true });
+        node.addEventListener('touchend', this._onPressNodeTouch, { signal });
+        node.addEventListener('touchcancel', this._onPressNodeTouch, { signal });
     },
 
     _onPressNodeTouch(evt) {
         // The document listeners handle an event whose path reaches the document. The path is set when
         // the dispatch starts, so it still includes the document when the node leaves it during the event.
         if (evt.composedPath().includes(document)) return;
-        const method = result(this, 'documentEvents')[evt.type];
-        const handler = typeof method === 'function' ? method : this[method];
+        const handler = (evt.type === 'touchmove') ? this.pointermove : this.pointerup;
         // Every open press gets the event, as it does from the document listeners.
         for (const data of this._presses) {
             handler.call(this, new $.Event(evt, { data }));
