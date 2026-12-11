@@ -3532,7 +3532,8 @@ export const Paper = View.extend({
             const guarded = this._guardsPress(evt, view);
 
             if (guarded) return;
-            if (this._gestures?.guardTouchStart(evt)) return;
+            this._gestures?.onPaperPointerDown(evt);
+            if (this._gestures?.isTouchStartIgnored(evt)) return;
         }
 
         if (view) {
@@ -3605,7 +3606,8 @@ export const Paper = View.extend({
 
     pointermove: function(evt) {
 
-        if (this._gestures?.guardTouchMove(evt)) return;
+        if (this._gestures?.isTouchMoveIgnored(evt)) return;
+        this._gestures?.assignPressTouch(evt);
 
         // mouse moved counter
         var data = this.eventData(evt);
@@ -3642,7 +3644,9 @@ export const Paper = View.extend({
 
     pointerup: function(evt) {
 
-        if (this._gestures?.guardTouchEnd(evt)) return;
+        if (this._gestures?.isTouchEndIgnored(evt)) return;
+        this._gestures?.assignPressTouch(evt);
+        this._gestures?.stopPress();
 
         this.undelegateDocumentEvents();
 
@@ -3947,7 +3951,7 @@ export const Paper = View.extend({
     delegateDragEvents: function(view, data) {
 
         data || (data = {});
-        this._gestures?.trackPress(data);
+        this._gestures?.startPress(data);
         this.eventData({ data: data }, { sourceView: view || null, mousemoved: 0 });
         this.delegateDocumentEvents(null, data);
     },

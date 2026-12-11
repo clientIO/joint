@@ -1813,8 +1813,8 @@ export namespace Paper {
 
     interface TouchGesturesOptions {
         /**
-         * How far, in px, a finger travels from where it landed before its
-         * press moves anything. A finger lifted inside it is a click. Also
+         * How far, in px, a finger travels from where it started before its
+         * press moves anything. A finger released inside it is a click. Also
          * how far two fingers travel together before the gesture is a pan.
          * Raise it when taps on small elements turn into drags.
          * @default 10
@@ -1822,7 +1822,7 @@ export namespace Paper {
         dragDistance?: number;
         /**
          * How much, in px, the distance between two fingers changes from
-         * where they landed before the gesture zooms. Raise it when a
+         * where they started before the gesture zooms. Raise it when a
          * two-finger pan zooms by accident.
          * @default 16
          */
@@ -2191,7 +2191,7 @@ export class Paper extends mvc.View<Graph> {
 
     /**
      * Whether the `*:pointerup` event `evt` ended a press because a second
-     * finger landed, not because the finger lifted. Use it in a
+     * finger touched the screen, not because the finger was released. Use it in a
      * `*:pointerup` handler to skip a press that became a two-finger gesture.
      */
     isPressCancelled(evt: Event): boolean;

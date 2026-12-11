@@ -5,6 +5,13 @@ const LISTENER_OPTIONS = { capture: true, passive: false };
 
 const TOUCH_END_TYPES = ['touchend', 'touchcancel'];
 
+const DOCUMENT_EVENTS = {
+    touchstart: 'onTouchStart',
+    touchmove: 'onTouchMove',
+    touchend: 'onTouchEnd',
+    touchcancel: 'onTouchEnd'
+};
+
 // Puts the given touch's position (`clientX`, `clientY`, ...) on the event, where the paper reads it.
 // `normalizeEvent()` fills in only what is missing, so the first changed touch does not replace it.
 const assignTouch = (evt, touch) => {
@@ -23,6 +30,15 @@ const findTouch = (touches, id) => {
     return null;
 };
 
+const findMidpoint = (touches, ids) => {
+    const [first, second] = ids.map((id) => findTouch(touches, id));
+    if (!first || !second) return null;
+    return {
+        x: (first.clientX + second.clientX) / 2,
+        y: (first.clientY + second.clientY) / 2
+    };
+};
+
 export class PaperGestures {
 
     constructor(paper) {
@@ -31,23 +47,28 @@ export class PaperGestures {
         this.paper = paper;
         this.dragDistance = dragDistance;
         this.pinchDistance = pinchDistance;
+        // The touches the paper handles, by identifier. Each entry holds where the touch started and whether it was the first one.
         this.touches = new Map();
+        // The paper's open press. It holds the identifier of the pressing touch and the press's event data.
         this.press = null;
+        // The gesture of two touches. It lasts from the second touch's `touchstart` until every touch has been released.
+        this.gesture = null;
+        this.onPaperTouchStart = this.onPaperTouchStart.bind(this);
         this.onTouchStart = this.onTouchStart.bind(this);
+        this.onTouchMove = this.onTouchMove.bind(this);
         this.onTouchEnd = this.onTouchEnd.bind(this);
         // The capture phase sees a touch before the paper's own handlers run
         // and before content inside the paper can stop the event.
-        paper.el.addEventListener('touchstart', this.onTouchStart, LISTENER_OPTIONS);
+        paper.el.addEventListener('touchstart', this.onPaperTouchStart, LISTENER_OPTIONS);
     }
 
     remove() {
-        this.paper.el.removeEventListener('touchstart', this.onTouchStart, LISTENER_OPTIONS);
+        this.paper.el.removeEventListener('touchstart', this.onPaperTouchStart, LISTENER_OPTIONS);
         this.undelegateDocumentEvents();
     }
 
-    onTouchStart(evt) {
+    onPaperTouchStart(evt) {
         const { paper } = this;
-        this.dropLostTouches(evt);
         let counted = false;
         for (const touch of evt.changedTouches) {
             const pressEvt = normalizeEvent(assignTouch(new $.Event(evt, { target: touch.target }), touch));
@@ -56,48 +77,128 @@ export class PaperGestures {
             counted = true;
         }
         if (!counted) return;
-        if (this.touches.size > 1) {
-            // Stopped here, the landing reaches neither the paper's touchstart handlers
+        this.updateGesture(evt);
+        if (this.gesture) {
+            // Stopped here, the event reaches neither the paper's touchstart handlers
             // (the link label one included) nor content inside the paper.
             evt.preventDefault();
             evt.stopPropagation();
         }
-        // With one touch down, a press that is still open belongs to a touch that ended unseen.
+        // With one touch down, a press that is still open belongs to a touch whose `touchend` never reached the document.
         this.cancelPress(evt);
     }
 
-    onTouchEnd(evt) {
-        this.dropLostTouches(evt);
+    onTouchStart(evt) {
+        this.dropReleasedTouches(evt);
+        // The browser may give a new touch the identifier of a released touch. An entry that
+        // already has that identifier is left over from a touch whose `touchend` never reached the document.
         for (const touch of evt.changedTouches) {
             this.dropTouch(touch.identifier);
         }
     }
 
-    // The capture listener records the touches inside the paper. This method records
-    // those of a touchstart that another component passes to the paper.
-    guardTouchStart(evt) {
-        if (evt.type !== 'touchstart') return false;
-        this.dropLostTouches(evt);
+    onTouchMove(evt) {
+        this.dropReleasedTouches(evt);
+        if (!this.isGestureEvent(evt)) return;
+        if (evt.cancelable) evt.preventDefault();
+        evt.stopPropagation();
+        const { pair, data } = this.gesture;
+        const midpoint = pair && findMidpoint(evt.touches, pair.ids);
+        if (!midpoint) return;
+        // As with the wheel's `paper:pan`, an app subtracts the deltas from the paper's translation.
+        const deltaX = pair.lastMidpoint.x - midpoint.x;
+        const deltaY = pair.lastMidpoint.y - midpoint.y;
+        pair.lastMidpoint = midpoint;
+        if (deltaX === 0 && deltaY === 0) return;
+        const panEvt = normalizeEvent(new $.Event(evt, { data }));
+        this.paper.trigger('paper:pan', panEvt, deltaX, deltaY);
+    }
+
+    onTouchEnd(evt) {
+        if (this.isGestureEvent(evt)) {
+            if (evt.cancelable) evt.preventDefault();
+            // A view may follow the first touch on its own document listeners.
+            // The `touchend` of that touch must reach them to end the drag.
+            if (!this.isFirstTouchEvent(evt)) evt.stopPropagation();
+        }
+        this.dropReleasedTouches(evt);
+    }
+
+    // A component around the paper can call `paper.pointerdown()` with a touchstart on its own nodes.
+    // The capture listener on the paper element never sees that touch, so it is counted here.
+    onPaperPointerDown(evt) {
+        if (evt.type !== 'touchstart') return;
         for (const touch of evt.changedTouches) {
             if (!this.paper.el.contains(touch.target)) this.addTouch(touch);
         }
-        const isGesture = this.touches.size > 1;
-        if (isGesture) evt.preventDefault();
-        // `normalizeEvent()` has put the landing touch's position on `evt`. The browser's event has
+        this.updateGesture(evt);
+        if (this.gesture) evt.preventDefault();
+        // `normalizeEvent()` has put the new touch's position on `evt`. The browser's event has
         // none, so the press ends at the pressing touch's position when that touch is still down.
         this.cancelPress(evt.originalEvent);
-        return isGesture;
     }
 
-    // The paper opens a press on the touchstart of the touch that landed last.
-    trackPress(data) {
-        let id = null;
-        // A `Map` iterates its keys in insertion order, so the loop ends on the touch that landed last.
-        for (const key of this.touches.keys()) id = key;
+    isTouchStartIgnored(evt) {
+        return evt.type === 'touchstart' && this.gesture !== null;
+    }
+
+    // A second touch starts a gesture and opens no press, so the map holds only the pressing touch.
+    startPress(data) {
+        const [id = null] = this.touches.keys();
         this.press = { data, id };
     }
 
-    // Ends the open press as if its touch had lifted. `evt` is the browser's touchstart of the touch that landed.
+    isTouchMoveIgnored(evt) {
+        if (evt.type !== 'touchmove') return false;
+        const { press, paper, dragDistance } = this;
+        if (!press || press.id === null) return false;
+        const start = this.touches.get(press.id);
+        const touch = findTouch(evt.changedTouches, press.id);
+        // With no entry in the map, the pressing touch has been released and its `touchend` never reached
+        // the document. A touch in the event with the same identifier is then a different finger.
+        if (!start || !touch) return true;
+        // Once the press has moved, it keeps moving, also when the touch returns to where it started.
+        return dragDistance > 0
+            && !paper.eventData(evt).mousemoved
+            && Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <= dragDistance;
+    }
+
+    // A touch event has no position of its own, and `normalizeEvent()` gives it that of its first changed touch.
+    // With several touches in one event, that may not be the pressing one.
+    assignPressTouch(evt) {
+        const { press } = this;
+        if (!press || press.id === null || !evt.changedTouches) return;
+        const touch = findTouch(evt.changedTouches, press.id);
+        if (touch) assignTouch(evt, touch);
+    }
+
+    isTouchEndIgnored(evt) {
+        const { press } = this;
+        if (!press || press.id === null || !TOUCH_END_TYPES.includes(evt.type)) return false;
+        // Another touch was released and the pressing one is still on the screen.
+        return !findTouch(evt.changedTouches, press.id) && findTouch(evt.touches, press.id) !== null;
+    }
+
+    stopPress() {
+        this.press = null;
+    }
+
+    updateGesture(evt) {
+        if (this.touches.size < 2) return;
+        if (!this.gesture) this.gesture = { data: {}, pair: null };
+        const { gesture } = this;
+        if (!gesture.pair) {
+            // The map holds where each touch started, not where it is, so the midpoint comes from the event's `touches`.
+            const [first, second] = this.touches.keys();
+            const ids = [first, second];
+            gesture.pair = {
+                ids,
+                lastMidpoint: findMidpoint(evt.touches, ids)
+            };
+        }
+    }
+
+    // Ends the open press as if its touch had been released. `evt` is the browser's touchstart of the new touch.
     cancelPress(evt) {
         const { press } = this;
         if (!press || press.id === null) return;
@@ -108,7 +209,7 @@ export class PaperGestures {
             pressCancelled: true
         });
         const touch = findTouch(evt.touches, press.id);
-        // The pressing touch is missing when it ended unseen, on a node removed from the document.
+        // The pressing touch is missing when it was released on a node removed from the document.
         if (touch) {
             cancelEvt.target = touch.target;
             assignTouch(cancelEvt, touch);
@@ -116,70 +217,49 @@ export class PaperGestures {
         this.paper.pointerup(cancelEvt);
     }
 
-    guardTouchMove(evt) {
-        if (evt.type !== 'touchmove') return false;
-        this.dropLostTouches(evt);
-        const { press, paper, dragDistance } = this;
-        if (!press || press.id === null) return false;
-        const touch = findTouch(evt.changedTouches, press.id);
-        if (!touch) return true;
-        // A press that has moved keeps moving when its touch comes back.
-        if (dragDistance > 0 && !paper.eventData(evt).mousemoved) {
-            const start = this.touches.get(press.id);
-            if (Math.hypot(touch.clientX - start.x, touch.clientY - start.y) <= dragDistance) return true;
-        }
-        assignTouch(evt, touch);
-        return false;
+    isGestureEvent(evt) {
+        return this.gesture !== null && Array.from(evt.changedTouches).some(({ identifier }) => this.touches.has(identifier));
     }
 
-    guardTouchEnd(evt) {
-        const { press } = this;
-        if (press && press.id !== null && TOUCH_END_TYPES.includes(evt.type)) {
-            const touch = findTouch(evt.changedTouches, press.id);
-            if (touch) {
-                // The pressing touch ended, so the paper ends the press at that touch's position.
-                assignTouch(evt, touch);
-            } else if (findTouch(evt.touches, press.id)) {
-                // Another touch ended and the pressing one is still down.
-                return true;
-            }
-        }
-        this.press = null;
-        return false;
+    isFirstTouchEvent(evt) {
+        return Array.from(evt.changedTouches).some(({ identifier }) => this.touches.get(identifier)?.isFirst);
     }
 
     addTouch({ identifier, clientX, clientY }) {
         const { touches } = this;
-        // An unseen touchend can leave this identifier in the map. The new touch goes to the end.
-        touches.delete(identifier);
-        if (touches.size === 0) this.delegateDocumentEvents();
-        touches.set(identifier, { x: clientX, y: clientY });
+        const isFirst = touches.size === 0;
+        if (isFirst) this.delegateDocumentEvents();
+        touches.set(identifier, { x: clientX, y: clientY, isFirst });
     }
 
     dropTouch(id) {
-        const { touches } = this;
-        if (touches.delete(id) && touches.size === 0) {
+        const { touches, gesture } = this;
+        if (gesture?.pair?.ids.includes(id)) gesture.pair = null;
+        touches.delete(id);
+        if (touches.size === 0) {
+            this.gesture = null;
             this.undelegateDocumentEvents();
         }
     }
 
-    // A touch in neither list has ended without the module seeing it.
-    dropLostTouches(evt) {
-        const ids = [...evt.touches, ...evt.changedTouches].map((touch) => touch.identifier);
+    // `evt.touches` lists the touches that are on the screen. The map may still hold a released touch,
+    // because the `touchend` of a touch whose node was removed from the document never reaches the document.
+    dropReleasedTouches(evt) {
+        const ids = Array.from(evt.touches, (touch) => touch.identifier);
         for (const id of this.touches.keys()) {
             if (!ids.includes(id)) this.dropTouch(id);
         }
     }
 
     delegateDocumentEvents() {
-        for (const type of TOUCH_END_TYPES) {
-            document.addEventListener(type, this.onTouchEnd, LISTENER_OPTIONS);
+        for (const [event, method] of Object.entries(DOCUMENT_EVENTS)) {
+            document.addEventListener(event, this[method], LISTENER_OPTIONS);
         }
     }
 
     undelegateDocumentEvents() {
-        for (const type of TOUCH_END_TYPES) {
-            document.removeEventListener(type, this.onTouchEnd, LISTENER_OPTIONS);
+        for (const [event, method] of Object.entries(DOCUMENT_EVENTS)) {
+            document.removeEventListener(event, this[method], LISTENER_OPTIONS);
         }
     }
 }
