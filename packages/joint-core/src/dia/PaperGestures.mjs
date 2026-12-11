@@ -90,10 +90,8 @@ export class PaperGestures {
             // (the link label one included) nor content inside the paper.
             evt.preventDefault();
             evt.stopPropagation();
+            this.cancelPress(evt);
         }
-        // A second touch ends the open press. With one touch down, an open press belongs to a touch
-        // whose `touchend` did not reach the paper's `pointerup()`.
-        this.cancelPress(evt);
     }
 
     onTouchStart(evt) {
@@ -139,9 +137,10 @@ export class PaperGestures {
             if (!this.paper.el.contains(touch.target)) this.addTouch(touch);
         }
         this.updateGesture(evt);
-        if (this.gesture) evt.preventDefault();
+        if (!this.gesture) return;
+        evt.preventDefault();
         // `normalizeEvent()` has put the new touch's position on `evt`. The browser's event has
-        // none, so the press ends at the pressing touch's position when that touch is still down.
+        // none, so the press ends at the pressing touch's position.
         this.cancelPress(evt.originalEvent);
     }
 
@@ -160,11 +159,9 @@ export class PaperGestures {
         if (evt.type !== 'touchmove') return false;
         const { press, paper, dragDistance } = this;
         if (!press) return false;
-        const start = this.touches.get(press.id);
         const touch = findTouch(evt.changedTouches, press.id);
-        // With no entry in the map, the pressing touch has been released and its `touchend` did not reach
-        // the paper's `pointerup()`. A touch in the event with the same identifier is then a different finger.
-        if (!start || !touch) return true;
+        if (!touch) return true;
+        const start = this.touches.get(press.id);
         // Once the press has moved, it keeps moving, also when the touch returns to where it started.
         return dragDistance > 0
             && !paper.eventData(evt).mousemoved
@@ -261,11 +258,8 @@ export class PaperGestures {
             pressCancelled: true
         });
         const touch = findTouch(evt.touches, press.id);
-        // The pressing touch is missing when its `touchend` did not reach the paper's `pointerup()`.
-        if (touch) {
-            cancelEvt.target = touch.target;
-            assignTouch(cancelEvt, touch);
-        }
+        cancelEvt.target = touch.target;
+        assignTouch(cancelEvt, touch);
         this.paper.pointerup(cancelEvt);
     }
 

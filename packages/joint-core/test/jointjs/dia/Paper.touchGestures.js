@@ -297,17 +297,6 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             touch('touchmove', outside, 905, 300);
             assert.deepEqual(names().filter((name) => name.startsWith('blank:')), ['blank:pointerdown']);
         });
-
-        QUnit.test('a finger outside the paper that reuses the pressing identifier moves nothing', function(assert) {
-            createPaper({ touchGestures: true });
-            const outside = addOutside();
-            paper.on('element:pointerdown', () => rect.remove());
-            touch('touchstart', rectEl, 300, 300);
-            events.length = 0;
-            touch('touchstart', outside, 900, 300);
-            touch('touchmove', outside, 950, 300);
-            assert.deepEqual(names(), []);
-        });
     });
 
     QUnit.module('a second finger', function() {
@@ -539,37 +528,6 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             const evt = fire('touchstart', down, down);
             assert.deepEqual(names(), []);
             assert.ok(evt.defaultPrevented);
-        });
-
-        QUnit.test('ends a press whose touchend never reached the document', function(assert) {
-            createPaper({ touchGestures: true });
-            paper.on('element:pointerdown', (view) => view.model.remove());
-            touch('touchstart', rectEl, 300, 300);
-            const down = [finger(2, paper.svg, 500, 300), finger(3, paper.svg, 600, 300)];
-            fire('touchstart', down, down);
-            assert.deepEqual(names(), ['element:pointerdown', 'element:pointerup']);
-        });
-
-        QUnit.test('a single new finger ends a dragged press whose touchend never reached the document', function(assert) {
-            createPaper({ touchGestures: true });
-            pressAndDrag(330);
-            rect.remove();
-            const second = finger(2, paper.svg, 500, 300);
-            fire('touchstart', [second], [second]);
-            assert.deepEqual(names(), [
-                'element:pointerdown', 'element:pointermove', 'element:pointerup', 'blank:pointerdown'
-            ]);
-        });
-
-        QUnit.test('a single passed finger ends a press whose touchend never reached the document', function(assert) {
-            createPaper({ touchGestures: true });
-            const outside = addOutside();
-            passToPaper(outside);
-            paper.on('element:pointerdown', (view) => view.model.remove());
-            touch('touchstart', rectEl, 300, 300);
-            const second = finger(2, outside, 900, 300);
-            fire('touchstart', [second], [second]);
-            assert.deepEqual(names(), ['element:pointerdown', 'element:pointerup', 'blank:pointerdown']);
         });
 
         QUnit.test('a finger on a link label opens no label press', function(assert) {
