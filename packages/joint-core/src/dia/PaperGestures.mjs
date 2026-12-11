@@ -164,7 +164,7 @@ export class PaperGestures {
     }
 
     // A touch event has no position of its own, and `normalizeEvent()` gives it that of its first changed touch.
-    // With several touches in one event, that touch may be another one, and the event may be the copy sent to its node.
+    // With several touches in one event, that may be another finger's touch, and the event the copy sent to that finger's node.
     assignPressTouch(evt) {
         const { press } = this;
         if (!press || !evt.changedTouches) return;

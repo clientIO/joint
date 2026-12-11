@@ -572,6 +572,16 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.ok(evt.defaultPrevented);
         });
 
+        QUnit.test('two fingers in one touchstart after a tap end no press', function(assert) {
+            createPaper({ touchGestures: true });
+            touch('touchstart', rectEl, 300, 300);
+            touch('touchend', rectEl, 300, 300);
+            events.length = 0;
+            const down = [finger(1, paper.svg, 300, 300), finger(2, paper.svg, 500, 300)];
+            fire('touchstart', down, down);
+            assert.deepEqual(names(), []);
+        });
+
         QUnit.test('a finger on a link label opens no label press', function(assert) {
             createPaper({ touchGestures: true });
             const link = new joint.shapes.standard.Link({
@@ -918,8 +928,8 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             fire('touchstart', [first], [pressing, first]);
             fire('touchstart', [second], [pressing, first, second]);
             fire('touchend', [pressing, second], [first]);
-            fire('touchend', [second, pressing], [first]);
             assert.ok(ended);
+            fire('touchend', [second, pressing], [first]);
             otherPaper.remove();
         });
     });
