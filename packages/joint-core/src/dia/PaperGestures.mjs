@@ -5,6 +5,9 @@ const LISTENER_OPTIONS = { capture: true, passive: false };
 
 const TOUCH_END_TYPES = ['touchend', 'touchcancel'];
 
+// The share of the starting gap that the gap must change by before a pan pinches.
+const PAN_PINCH_RATIO = 0.2;
+
 const DOCUMENT_EVENTS = {
     touchstart: 'onTouchStart',
     touchmove: 'onTouchMove',
@@ -37,6 +40,11 @@ const findMidpoint = (touches, ids) => {
         x: (first.clientX + second.clientX) / 2,
         y: (first.clientY + second.clientY) / 2
     };
+};
+
+const findGap = (touches, ids) => {
+    const [first, second] = ids.map((id) => findTouch(touches, id));
+    return Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
 };
 
 export class PaperGestures {
@@ -105,13 +113,12 @@ export class PaperGestures {
         const { pair, data } = this.gesture;
         const midpoint = pair && findMidpoint(evt.touches, pair.ids);
         if (!midpoint) return;
-        // As with the wheel's `paper:pan`, an app subtracts the deltas from the paper's translation.
-        const deltaX = pair.lastMidpoint.x - midpoint.x;
-        const deltaY = pair.lastMidpoint.y - midpoint.y;
-        pair.lastMidpoint = midpoint;
-        if (deltaX === 0 && deltaY === 0) return;
-        const panEvt = normalizeEvent(new $.Event(evt, { data }));
-        this.paper.trigger('paper:pan', panEvt, deltaX, deltaY);
+        const gap = findGap(evt.touches, pair.ids);
+        const gestureEvt = normalizeEvent(new $.Event(evt, { data }));
+        this.notifyPan(gestureEvt, pair, midpoint);
+        if (!pair.isPinch) this.detectPinch(pair, midpoint, gap);
+        // A `paper:pan` handler may move the paper, so the pinch converts the midpoint to local coordinates after it.
+        if (pair.isPinch) this.notifyPinch(gestureEvt, pair, midpoint, gap);
     }
 
     onTouchEnd(evt) {
@@ -188,14 +195,57 @@ export class PaperGestures {
         if (!this.gesture) this.gesture = { data: {}, pair: null };
         const { gesture } = this;
         if (!gesture.pair) {
-            // The map holds where each touch started, not where it is, so the midpoint comes from the event's `touches`.
+            // The map holds where each touch started, not where it is, so the midpoint and the gap come from the event's `touches`.
             const [first, second] = this.touches.keys();
             const ids = [first, second];
+            const midpoint = findMidpoint(evt.touches, ids);
             gesture.pair = {
                 ids,
-                lastMidpoint: findMidpoint(evt.touches, ids)
+                startMidpoint: midpoint,
+                lastMidpoint: midpoint,
+                startGap: findGap(evt.touches, ids),
+                // How far the gap must be from `startGap` before the gesture pinches.
+                pinchDistance: this.pinchDistance,
+                isPinch: false,
+                // The gap the next `paper:pinch` divides by.
+                lastGap: null
             };
         }
+    }
+
+    notifyPan(evt, pair, midpoint) {
+        // As with the wheel's `paper:pan`, an app subtracts the deltas from the paper's translation.
+        const deltaX = pair.lastMidpoint.x - midpoint.x;
+        const deltaY = pair.lastMidpoint.y - midpoint.y;
+        pair.lastMidpoint = midpoint;
+        if (deltaX === 0 && deltaY === 0) return;
+        this.paper.trigger('paper:pan', evt, deltaX, deltaY);
+    }
+
+    detectPinch(pair, midpoint, gap) {
+        const { startMidpoint, startGap, pinchDistance } = pair;
+        const change = gap - startGap;
+        if (Math.abs(change) > pinchDistance) {
+            pair.isPinch = true;
+            // `lastGap` starts at the edge of the pinch distance, above `startGap` for a spread and below it for a pinch in.
+            // The first `paper:pinch` then leaves out the distance needed to start it, so the scale does not jump.
+            pair.lastGap = startGap + Math.sign(change) * pinchDistance;
+            return;
+        }
+        const travel = Math.hypot(midpoint.x - startMidpoint.x, midpoint.y - startMidpoint.y);
+        if (travel > this.dragDistance) {
+            // The gesture is a pan. Touches far apart drift more during a pan than touches close together.
+            pair.pinchDistance = Math.max(pinchDistance, PAN_PINCH_RATIO * startGap);
+        }
+    }
+
+    notifyPinch(evt, pair, midpoint, gap) {
+        const { paper } = this;
+        const { lastGap } = pair;
+        if (gap === lastGap) return;
+        pair.lastGap = gap;
+        const { x, y } = paper.clientToLocalPoint(midpoint.x, midpoint.y);
+        paper.trigger('paper:pinch', evt, x, y, gap / lastGap);
     }
 
     // Ends the open press as if its touch had been released. `evt` is the browser's touchstart of the new touch.

@@ -825,4 +825,203 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.notOk(fire('touchmove', [down[2]], down).defaultPrevented);
         });
     });
+
+    QUnit.module('pan or zoom', function() {
+
+        // Two fingers start on the blank paper, `gap` px apart around 400,300.
+        const startPair = (gap) => {
+            const { svg } = paper;
+            touch('touchstart', svg, 400 - gap / 2, 300);
+            const down = [finger(1, svg, 400 - gap / 2, 300), finger(2, svg, 400 + gap / 2, 300)];
+            fire('touchstart', [down[1]], down);
+            events.length = 0;
+        };
+
+        // Both fingers move so that they are `gap` px apart around `midX`,300.
+        const moveTo = (gap, midX = 400) => {
+            const { svg } = paper;
+            const down = [finger(1, svg, midX - gap / 2, 300), finger(2, svg, midX + gap / 2, 300)];
+            fire('touchmove', down, down);
+        };
+
+        const scales = () => events.filter(([name]) => name === 'paper:pinch').map((args) => args[4]);
+
+        QUnit.test('a gap change inside pinchDistance does not zoom', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(110);
+            moveTo(90);
+            assert.deepEqual(events, []);
+        });
+
+        QUnit.test('a gap change past pinchDistance zooms from the edge of that distance', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140);
+            assert.strictEqual(events.length, 1);
+            const [name, , x, y, scale] = events[0];
+            assert.strictEqual(name, 'paper:pinch');
+            assert.deepEqual({ x, y }, paper.clientToLocalPoint(400, 300).toJSON());
+            assert.closeTo(scale, 140 / 116, 1e-9);
+        });
+
+        QUnit.test('each paper:pinch reports the change since the one before', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140);
+            moveTo(168);
+            assert.closeTo(scales()[1], 168 / 140, 1e-9);
+        });
+
+        QUnit.test('a pinch in scales below 1', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(200);
+            moveTo(160);
+            assert.closeTo(scales()[0], 160 / 184, 1e-9);
+        });
+
+        QUnit.test('a pan with the fingers far apart zooms only past 20 % of the starting gap', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(300);
+            moveTo(300, 420);
+            moveTo(330, 440);
+            moveTo(270, 460);
+            assert.deepEqual(scales(), []);
+            moveTo(370, 480);
+            assert.strictEqual(scales().length, 1);
+            assert.closeTo(scales()[0], 370 / 360, 1e-9);
+        });
+
+        QUnit.test('a pan with the fingers close together zooms past pinchDistance', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(50);
+            moveTo(50, 420);
+            moveTo(64, 440);
+            assert.deepEqual(scales(), []);
+            moveTo(70, 460);
+            assert.closeTo(scales()[0], 70 / 66, 1e-9);
+        });
+
+        QUnit.test('fingers that travel inside dragDistance still zoom past pinchDistance', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(300);
+            moveTo(300, 408);
+            moveTo(330, 408);
+            assert.closeTo(scales()[0], 330 / 316, 1e-9);
+        });
+
+        QUnit.test('short moves that add up past dragDistance make a pan', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(300);
+            moveTo(300, 406);
+            moveTo(300, 412);
+            moveTo(330, 412);
+            assert.deepEqual(scales(), []);
+            moveTo(380, 412);
+            assert.closeTo(scales()[0], 380 / 360, 1e-9);
+        });
+
+        QUnit.test('a pan stays a pan when the fingers come back to where they started', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(300);
+            moveTo(300, 420);
+            moveTo(300, 400);
+            moveTo(330, 400);
+            assert.deepEqual(scales(), []);
+        });
+
+        QUnit.test('when the gap and the midpoint cross in one touch move, the gesture zooms', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140, 430);
+            assert.deepEqual(events.map(([name]) => name), ['paper:pan', 'paper:pinch']);
+            assert.closeTo(scales()[0], 140 / 116, 1e-9);
+        });
+
+        QUnit.test('the pan and the pinch of one touch move share the event', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140, 430);
+            assert.strictEqual(events[0][1], events[1][1]);
+        });
+
+        QUnit.test('paper:pinch reports the midpoint after the paper:pan handlers ran', function(assert) {
+            createPaper({ touchGestures: true });
+            paper.on('paper:pan', (_evt, deltaX, deltaY) => {
+                const { tx, ty } = paper.translate();
+                paper.translate(tx - deltaX, ty - deltaY);
+            });
+            startPair(100);
+            moveTo(140, 430);
+            const [, , x, y] = events.find(([name]) => name === 'paper:pinch');
+            assert.deepEqual({ x, y }, paper.clientToLocalPoint(430, 300).toJSON());
+        });
+
+        QUnit.test('isPressCancelled() is false for paper:pan and paper:pinch', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140, 430);
+            assert.deepEqual(events.map(([, evt]) => paper.isPressCancelled(evt)), [false, false]);
+        });
+
+        QUnit.test('a zoom lasts while the two fingers stay down', function(assert) {
+            createPaper({ touchGestures: true });
+            startPair(100);
+            moveTo(140);
+            moveTo(140, 500);
+            moveTo(145, 600);
+            assert.closeTo(scales()[1], 145 / 140, 1e-9);
+        });
+
+        QUnit.test('a new pair is judged again', function(assert) {
+            createPaper({ touchGestures: true });
+            const { svg } = paper;
+            startPair(100);
+            moveTo(145, 600);
+            fire('touchend', [finger(2, svg, 672.5, 300)], [finger(1, svg, 527.5, 300)]);
+            const down = [finger(1, svg, 527.5, 300), finger(3, svg, 727.5, 300)];
+            fire('touchstart', [down[1]], down);
+            events.length = 0;
+            const inside = [finger(1, svg, 527.5, 300), finger(3, svg, 737.5, 300)];
+            fire('touchmove', inside, inside);
+            assert.deepEqual(scales(), []);
+            const past = [finger(1, svg, 527.5, 300), finger(3, svg, 757.5, 300)];
+            fire('touchmove', past, past);
+            assert.closeTo(scales()[0], 230 / 216, 1e-9);
+        });
+
+        QUnit.test('pinchDistance sets the distance', function(assert) {
+            createPaper({ touchGestures: { pinchDistance: 40 }});
+            startPair(100);
+            moveTo(130);
+            assert.deepEqual(scales(), []);
+            moveTo(150);
+            assert.closeTo(scales()[0], 150 / 140, 1e-9);
+        });
+
+        QUnit.test('a pinchDistance of 0 zooms from the first change', function(assert) {
+            createPaper({ touchGestures: { pinchDistance: 0 }});
+            startPair(100);
+            moveTo(101);
+            assert.closeTo(scales()[0], 1.01, 1e-9);
+        });
+
+        QUnit.test('with pinchDistance 0 a pan still needs 20 % of the starting gap', function(assert) {
+            createPaper({ touchGestures: { pinchDistance: 0, dragDistance: 0 }});
+            startPair(300);
+            moveTo(300, 401);
+            moveTo(340, 402);
+            assert.deepEqual(scales(), []);
+            moveTo(366, 403);
+            assert.closeTo(scales()[0], 366 / 360, 1e-9);
+        });
+
+        QUnit.test('with dragDistance 0 a move that keeps the midpoint is no pan', function(assert) {
+            createPaper({ touchGestures: { dragDistance: 0 }});
+            startPair(200);
+            moveTo(210);
+            moveTo(240);
+            assert.closeTo(scales()[0], 240 / 216, 1e-9);
+        });
+    });
 });

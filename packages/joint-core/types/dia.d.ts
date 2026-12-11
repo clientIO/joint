@@ -1821,9 +1821,10 @@ export namespace Paper {
          */
         dragDistance?: number;
         /**
-         * How much, in px, the distance between two fingers changes from
-         * where they started before the gesture zooms. Raise it when a
-         * two-finger pan zooms by accident.
+         * How much, in px, the distance between two fingers must change
+         * from where they started before the gesture zooms. A gesture that
+         * is already a pan needs 20 % of the starting distance as well.
+         * Raise it when the paper zooms as two fingers touch it.
          * @default 16
          */
         pinchDistance?: number;
