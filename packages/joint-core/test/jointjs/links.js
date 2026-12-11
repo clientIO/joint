@@ -2299,6 +2299,58 @@ QUnit.module('links', function(hooks) {
         });
     });
 
+    QUnit.module('getBBox()', function(hooks) {
+
+        hooks.beforeEach(function() {
+            this.modelGraph = new joint.dia.Graph({}, { cellNamespace: joint.shapes });
+        });
+
+        QUnit.test('links that end on each other', function(assert) {
+            const a = new joint.shapes.standard.Link({ source: { x: 100, y: 100 }});
+            const b = new joint.shapes.standard.Link({ source: { x: 300, y: 300 }});
+            this.modelGraph.addCells([a, b]);
+            a.target(b);
+            b.target(a);
+            // a ends on b, b ends on a, and a's end on b closes the cycle: it is
+            // resolved to b's source alone, so a's midpoint is 200@200, b's is 250@250.
+            assert.equal(a.getBBox().toString(), '100@100 250@250');
+            // the same from b's side
+            assert.equal(b.getBBox().toString(), '150@150 300@300');
+            assert.equal(this.modelGraph.getBBox().toString(), '100@100 300@300');
+        });
+
+        QUnit.test('links in a cycle with vertices', function(assert) {
+            const a = new joint.shapes.standard.Link({ vertices: [{ x: 100, y: 100 }] });
+            const b = new joint.shapes.standard.Link({ vertices: [{ x: 300, y: 100 }] });
+            const c = new joint.shapes.standard.Link({ vertices: [{ x: 200, y: 300 }] });
+            this.modelGraph.addCells([a, b, c]);
+            a.set({ source: { id: c.id }, target: { id: b.id }});
+            b.set({ source: { id: a.id }, target: { id: c.id }});
+            c.set({ source: { id: b.id }, target: { id: a.id }});
+            [a, b, c].forEach(link => {
+                const bbox = link.getBBox();
+                assert.ok(bbox.containsPoint(link.vertices()[0]));
+                assert.ok(new g.Rect(100, 100, 200, 200).containsRect(bbox));
+            });
+        });
+
+        QUnit.test('link that ends on itself', function(assert) {
+            const link = new joint.shapes.standard.Link({ source: { x: 100, y: 100 }});
+            this.modelGraph.addCell(link);
+            link.target(link);
+            assert.equal(link.getBBox().toString(), '100@100 100@100');
+        });
+
+        QUnit.test('links that end on each other with no other point', function(assert) {
+            const a = new joint.shapes.standard.Link();
+            const b = new joint.shapes.standard.Link();
+            this.modelGraph.addCells([a, b]);
+            a.set({ source: { id: b.id }, target: { id: b.id }});
+            b.set({ source: { id: a.id }, target: { id: a.id }});
+            assert.equal(a.getBBox().toString(), '0@0 0@0');
+        });
+    });
+
     QUnit.module('getCenter()', function(hooks) {
 
         QUnit.test('getCenter() returns the center of the link', function(assert) {
