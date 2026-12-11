@@ -15,7 +15,7 @@ const DOCUMENT_EVENTS = {
     touchcancel: 'onTouchEnd'
 };
 
-// Puts the given touch's position (`clientX`, `clientY`, ...) on the event, where the paper reads it.
+// Copies the given touch's properties to the event, where the paper reads the position (`clientX`, `clientY`).
 // `normalizeEvent()` fills in only what is missing, so the first changed touch does not replace it.
 const assignTouch = (evt, touch) => {
     for (const property in touch) {
@@ -91,7 +91,8 @@ export class PaperGestures {
             evt.preventDefault();
             evt.stopPropagation();
         }
-        // With one touch down, a press that is still open belongs to a touch whose `touchend` never reached the document.
+        // A second touch ends the open press. With one touch down, an open press belongs to a touch
+        // whose `touchend` never reached the document.
         this.cancelPress(evt);
     }
 
@@ -182,7 +183,7 @@ export class PaperGestures {
     isTouchEndIgnored(evt) {
         const { press } = this;
         if (!press || !TOUCH_END_TYPES.includes(evt.type)) return false;
-        // Another touch was released and the pressing one is still on the screen.
+        // Another touch's release must not end the press while the pressing touch is still on the screen.
         return !findTouch(evt.changedTouches, press.id) && findTouch(evt.touches, press.id) !== null;
     }
 
@@ -252,6 +253,7 @@ export class PaperGestures {
     cancelPress(evt) {
         const { press } = this;
         if (!press) return;
+        // Cleared first, so that `pointerup()` does not take the cancel event for another touch's release.
         this.press = null;
         const cancelEvt = new $.Event(evt, {
             type: 'touchcancel',
