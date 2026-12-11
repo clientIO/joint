@@ -1308,6 +1308,8 @@ export abstract class CellViewGeneric<T extends Cell> extends mvc.View<T, SVGEle
 
     cleanNodeCache(node: SVGElement): void
 
+    protected selectors?: { [selector: string]: DOMElement | DOMElement[] };
+
     protected isEnclosedIn(area: g.Rect): boolean;
 
     protected isInArea(area: g.Rect, options: g.StrictOpt): boolean;
@@ -1864,6 +1866,7 @@ export namespace Paper {
 
     interface ViewManagementOptions {
         lazyInitialize?: boolean;
+        initializeUnmounted?: boolean;
         disposeHidden?: boolean;
     }
 
@@ -2270,6 +2273,10 @@ export class Paper extends mvc.View<Graph> {
 
     wakeUp(): void;
 
+    prioritizeCellViewMount(cellOrId: Graph.CellRef): boolean;
+
+    prioritizeCellViewUnmount(cellOrId: Graph.CellRef): boolean;
+
     isFrozen(): boolean;
 
     requestViewUpdate(view: mvc.View<any, any>, flag: number, priority: number, opt?: { [key: string]: any }): void;
@@ -2350,10 +2357,6 @@ export class Paper extends mvc.View<Graph> {
     protected checkMountedViews(viewport: Paper.ViewportCallback | Paper.CellVisibilityCallback | null, opt?: Paper.UnmountOptions): number;
 
     protected checkUnmountedViews(viewport: Paper.ViewportCallback | Paper.CellVisibilityCallback | null, opt?: Paper.MountOptions): number;
-
-    protected prioritizeCellViewMount(cellOrId: Graph.CellRef): boolean;
-
-    protected prioritizeCellViewUnmount(cellOrId: Graph.CellRef): boolean;
 
     protected isViewMounted(viewOrCid: CellView | string): boolean;
 
