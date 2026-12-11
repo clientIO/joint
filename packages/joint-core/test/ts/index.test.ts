@@ -184,6 +184,13 @@ const eventOptions: joint.dia.Paper.Options[] = [
     { guard: (_evt, view) => view?.model.isElement() ?? false }
 ];
 
+const touchGesturesOptions: joint.dia.Paper.Options[] = [
+    { touchGestures: true },
+    { touchGestures: false },
+    { touchGestures: {}},
+    { touchGestures: { dragDistance: 5, pinchDistance: 20 }}
+];
+
 const cellView = graph.getCells()[0].findView(paper);
 cellView.vel.addClass('test-class');
 
@@ -206,6 +213,10 @@ paper.on('link:pointerclick', function(linkView, evt) {
 
 paper.on('element:pointerdblclick', function(elementView) {
     elementView.model.addPort({});
+});
+
+paper.on('element:pointerup', (_view, evt) => {
+    const cancelled: boolean = paper.isPressCancelled(evt);
 });
 
 paper.on('custom', () => {

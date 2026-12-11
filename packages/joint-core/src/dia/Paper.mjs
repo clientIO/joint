@@ -43,6 +43,7 @@ import { LayerView } from './LayerView.mjs';
 import { GraphLayerView } from './GraphLayerView.mjs';
 import { LegacyGraphLayerView } from './LegacyGraphLayerView.mjs';
 import { HighlighterView } from './HighlighterView.mjs';
+import { PaperGestures } from './PaperGestures.mjs';
 import { Deque } from '../alg/Deque.mjs';
 import {
     CELL_MARKER, CELL_VIEW_MARKER, LAYER_VIEW_MARKER, GRAPH_LAYER_VIEW_MARKER
@@ -54,7 +55,7 @@ import * as anchors from '../anchors/index.mjs';
 
 import $ from '../mvc/Dom/index.mjs';
 import { GridLayerView } from './GridLayerView.mjs';
-import { getEventTargetInRootOf } from './event-target.mjs';
+import { elementFromPoint, getEventTargetInRootOf } from './event-target.mjs';
 
 const paperLayers = {
     GRID: 'grid',
@@ -481,6 +482,9 @@ export const Paper = View.extend({
         // Or string `onleave` so the link is created when the pointer leaves the magnet
         magnetThreshold: 0,
 
+        // Turns on two-finger pan and pinch for touch screens.
+        touchGestures: false,
+
         // Rendering Options
 
         sorting: sortingTypes.APPROX,
@@ -697,6 +701,10 @@ export const Paper = View.extend({
         this._setDimensions();
         this._startObservingElementSize();
         this.startListening();
+        this._gestures = this.options.touchGestures ? new PaperGestures(this) : null;
+        this._presses = [];
+        this._pressNodeController = null;
+        this._onPressNodeTouch = this._onPressNodeTouch.bind(this);
 
         // Mouse wheel events buffer
         this._mw_evt_buffer = {
@@ -2296,6 +2304,7 @@ export const Paper = View.extend({
 
     onRemove: function() {
 
+        this._gestures?.remove();
         this._stopObservingElementSize();
         this.freeze();
         this._updates.disabled = true;
@@ -3522,17 +3531,12 @@ export const Paper = View.extend({
         const isContextMenu = (button === 2);
 
         if (!isContextMenu) {
-            // A press that did not hit a cell view is guarded too, so that DOM content
-            // inside `el` (an overlay, a popup, a toolbar) can opt out of opening a blank
-            // interaction. Only an explicit veto counts there: the full `guard()` also
-            // rejects anything off the paper's event surface, and such a press has always
-            // opened a blank interaction.
             // `contextmenu` is exempt: `contextMenuTrigger()` runs its own guard.
-            const guarded = view
-                ? this.guard(evt, view)
-                : this.guardExplicit(evt, view);
+            const guarded = this._isPressGuarded(evt, view);
 
             if (guarded) return;
+            this._gestures?.onPaperPointerDown(evt);
+            if (this._gestures?.isTouchStartIgnored(evt)) return;
         }
 
         if (view) {
@@ -3576,7 +3580,7 @@ export const Paper = View.extend({
                 if (magnetEvt.isPropagationStopped()) {
                     // `magnet:pointermove` and `magnet:pointerup` events must be fired
                     if (isContextMenu) return;
-                    this.delegateDragEvents(view, magnetEvt.data);
+                    this.delegateDragEvents(view, magnetEvt.data, evt);
                     return;
                 }
                 evt.data = magnetEvt.data;
@@ -3598,12 +3602,15 @@ export const Paper = View.extend({
                 this.trigger('blank:pointerdown', evt, localPoint.x, localPoint.y);
             }
 
-            this.delegateDragEvents(view, evt.data);
+            this.delegateDragEvents(view, evt.data, evt);
         }
 
     },
 
     pointermove: function(evt) {
+
+        if (this._gestures?.isTouchMoveIgnored(evt)) return;
+        this._gestures?.assignPressTouch(evt);
 
         // mouse moved counter
         var data = this.eventData(evt);
@@ -3640,11 +3647,20 @@ export const Paper = View.extend({
 
     pointerup: function(evt) {
 
+        if (this._gestures?.isTouchEndIgnored(evt)) return;
+        this._gestures?.assignPressTouch(evt);
+
         this.undelegateDocumentEvents();
 
-        const clickTarget = getEventTargetInRootOf(this.el, evt);
+        let clickTarget = getEventTargetInRootOf(this.el, evt);
 
         var normalizedEvt = normalizeEvent(evt);
+
+        // A touch event's target is the node the touch started on. When that node is out of the document,
+        // the click goes to the node under the touch, which is what a mouse event's target is.
+        if (!clickTarget.isConnected) {
+            clickTarget = elementFromPoint(this.el, normalizedEvt.clientX, normalizedEvt.clientY) || clickTarget;
+        }
 
         var localPoint = this.snapToGrid(normalizedEvt.clientX, normalizedEvt.clientY);
 
@@ -3659,7 +3675,7 @@ export const Paper = View.extend({
             this.trigger('blank:pointerup', normalizedEvt, localPoint.x, localPoint.y);
         }
 
-        if (!normalizedEvt.isPropagationStopped()) {
+        if (!normalizedEvt.isPropagationStopped() && !this.isPressCancelled(normalizedEvt)) {
             this.pointerclick(new $.Event(evt.originalEvent, {
                 type: 'click',
                 data: evt.data,
@@ -3940,11 +3956,46 @@ export const Paper = View.extend({
         return [normalizedEvt, x, y];
     },
 
-    delegateDragEvents: function(view, data) {
+    delegateDragEvents(view, data, evt) {
 
         data || (data = {});
+        this._gestures?.startPress(data);
         this.eventData({ data: data }, { sourceView: view || null, mousemoved: 0 });
         this.delegateDocumentEvents(null, data);
+        this._presses.push(data);
+        if (evt?.type !== 'touchstart') return;
+        // For a touch inside a shadow tree, `evt.target` is the shadow host. The path starts at the touched node.
+        this._delegatePressNodeEvents(evt.originalEvent?.composedPath()[0] ?? evt.target);
+    },
+
+    // A touch sends its events to the node it started on. From a node that is out of the document
+    // they do not reach the document listeners, so the paper also listens on the pressed node.
+    _delegatePressNodeEvents(node) {
+        if (!this._pressNodeController) this._pressNodeController = new AbortController();
+        const { signal } = this._pressNodeController;
+        // A `touchmove` listener on the document is passive by default, so this one is passive too.
+        node.addEventListener('touchmove', this._onPressNodeTouch, { signal, passive: true });
+        node.addEventListener('touchend', this._onPressNodeTouch, { signal });
+        node.addEventListener('touchcancel', this._onPressNodeTouch, { signal });
+    },
+
+    _onPressNodeTouch(evt) {
+        // The document listeners handle an event whose path reaches the document. The path is set when
+        // the dispatch starts, so it still includes the document when the node leaves it during the event.
+        if (evt.composedPath().includes(document)) return;
+        const handler = (evt.type === 'touchmove') ? this.pointermove : this.pointerup;
+        // Every open press gets the event, as it does from the document listeners.
+        for (const data of this._presses) {
+            handler.call(this, new $.Event(evt, { data }));
+        }
+    },
+
+    undelegateDocumentEvents() {
+        this._gestures?.stopPress();
+        this._presses = [];
+        this._pressNodeController?.abort();
+        this._pressNodeController = null;
+        return View.prototype.undelegateDocumentEvents.call(this);
     },
 
     // Mark `evt` as belonging to an active drag. Called from each
@@ -3957,6 +4008,21 @@ export const Paper = View.extend({
     // Returns true when a drag has been confirmed for `evt` (see `setDragging`).
     isDragging: function(evt) {
         return !!this.eventData(evt).isDragging;
+    },
+
+    isPressCancelled(evt) {
+        return !!evt.pressCancelled;
+    },
+
+    _isPressGuarded(evt, view) {
+        // A press that did not hit a cell view is guarded too, so that DOM content
+        // inside `el` (an overlay, a popup, a toolbar) can opt out of opening a blank
+        // interaction. Only an explicit veto counts there: the full `guard()` also
+        // rejects anything off the paper's event surface, and such a press has always
+        // opened a blank interaction.
+        return view
+            ? this.guard(evt, view)
+            : this.guardExplicit(evt, view);
     },
 
     // Guard the specified event. If the event should be ignored, guard returns `true`.

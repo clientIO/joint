@@ -1507,7 +1507,7 @@ export const LinkView = CellView.extend({
             this.eventData(evt, { stopPropagation: true });
         }
 
-        this.paper.delegateDragEvents(this, evt.data);
+        this.paper.delegateDragEvents(this, evt.data, evt);
     },
 
     dragArrowheadStart: function(evt, x, y) {

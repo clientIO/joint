@@ -872,6 +872,7 @@ export const ElementView = CellView.extend({
 
     magnetpointerclick: function(evt, magnet, x, y) {
         var paper = this.paper;
+        if (paper.isPressCancelled(evt)) return;
         if (paper.eventData(evt).mousemoved > paper.options.clickThreshold) return;
         this.notify('element:magnet:pointerclick', evt, magnet, x, y);
     }

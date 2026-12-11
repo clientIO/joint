@@ -1811,6 +1811,25 @@ export namespace Paper {
     type FindParentByCallback = ((this: Graph, elementView: ElementView, evt: Event, x: number, y: number) => Cell[]);
     type MeasureNodeCallback = (node: SVGGraphicsElement, cellView: CellView) => g.Rect;
 
+    interface TouchGesturesOptions {
+        /**
+         * How far, in px, a finger travels from where it started before its
+         * press moves anything. A finger released inside it is a click. Also
+         * how far two fingers travel together before the gesture is a pan.
+         * Raise it when taps on small elements turn into drags.
+         * @default 10
+         */
+        dragDistance?: number;
+        /**
+         * How much, in px, the distance between two fingers must change
+         * from where they started before the gesture zooms. A gesture that
+         * is already a pan needs 20 % of the starting distance as well.
+         * Raise it when the paper zooms as two fingers touch it.
+         * @default 16
+         */
+        pinchDistance?: number;
+    }
+
     interface Options extends mvc.ViewOptions<Graph>, CellVisibilityOptions, BeforeRenderOptions, AfterRenderOptions {
 
         /**
@@ -1859,6 +1878,16 @@ export namespace Paper {
         clickThreshold?: number;
         moveThreshold?: number;
         magnetThreshold?: number | string;
+        /**
+         * Turns two fingers on a touch screen into `paper:pan` and
+         * `paper:pinch` events. Use it when the app pans and zooms the
+         * paper from those events. A one-finger press then waits for
+         * `dragDistance` before it moves anything, and a second finger ends
+         * it (see `isPressCancelled()`). `true` uses the defaults of
+         * `TouchGesturesOptions`. The paper reads it when it is created.
+         * @default false
+         */
+        touchGestures?: boolean | TouchGesturesOptions;
         // views
         elementView?: typeof ElementView<Element> | CellViewCallback<typeof ElementView<Element>>;
         linkView?: typeof LinkView<Link> | CellViewCallback<typeof LinkView<Link>>;
@@ -2161,6 +2190,13 @@ export class Paper extends mvc.View<Graph> {
     setDragging(evt: Event): void;
 
     isDragging(evt: Event): boolean;
+
+    /**
+     * Whether the `*:pointerup` event `evt` ended a press because a second
+     * finger touched the screen, not because the finger was released. Use it in a
+     * `*:pointerup` handler to skip a press that became a two-finger gesture.
+     */
+    isPressCancelled(evt: Event): boolean;
 
     getComputedSize(): Size;
 
