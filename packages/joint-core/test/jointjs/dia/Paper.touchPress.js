@@ -77,6 +77,14 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
                 assert.deepEqual(pointerups(), ['element:pointerup']);
             });
 
+            QUnit.test('a press on an element that is removed on press ends at a touchcancel', function(assert) {
+                createPaper({ touchGestures });
+                paper.on('element:pointerdown', (view) => view.model.remove());
+                touch('touchstart', rectEl, 150, 150);
+                fire('touchcancel', [finger(1, rectEl, 150, 150)], []);
+                assert.deepEqual(pointerups(), ['element:pointerup']);
+            });
+
             QUnit.test('the tap after it starts a press of its own', function(assert) {
                 createPaper({ touchGestures });
                 paper.on('element:pointerdown', (view) => view.model.remove());

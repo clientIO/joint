@@ -152,7 +152,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.deepEqual(names(), ['element:pointerdown', 'element:pointermove']);
         });
 
-        QUnit.test('a blank press is held the same way', function(assert) {
+        QUnit.test('a blank press waits the same way', function(assert) {
             createPaper({ touchGestures: true });
             const { svg } = paper;
             touch('touchstart', svg, 500, 500);
@@ -187,7 +187,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.deepEqual(names(), ['element:pointerdown', 'element:pointermove']);
         });
 
-        QUnit.test('the mouse is not held', function(assert) {
+        QUnit.test('a mouse press does not wait', function(assert) {
             createPaper({ touchGestures: true });
             simulate.mousedown({ el: rectEl, clientX: 300, clientY: 300 });
             simulate.mousemove({ el: rectEl, clientX: 305, clientY: 300 });
@@ -195,7 +195,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             simulate.mouseup({ el: rectEl, clientX: 305, clientY: 300 });
         });
 
-        QUnit.test('a press passed to the paper from outside is held the same way', function(assert) {
+        QUnit.test('a press passed to the paper from outside waits the same way', function(assert) {
             createPaper({ touchGestures: true });
             const outside = addOutside();
             passToPaper(outside);
@@ -226,6 +226,16 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.notOk(names().includes('element:pointerup'));
         });
 
+        QUnit.test('the touchcancel of a finger outside the paper does not end the press', function(assert) {
+            createPaper({ touchGestures: true });
+            const outside = addOutside();
+            touch('touchstart', rectEl, 300, 300);
+            touch('touchmove', rectEl, 330, 300);
+            fire('touchstart', [finger(2, outside, 900, 500)], [finger(1, rectEl, 330, 300), finger(2, outside, 900, 500)]);
+            fire('touchcancel', [finger(2, outside, 900, 500)], [finger(1, rectEl, 330, 300)]);
+            assert.notOk(names().includes('element:pointerup'));
+        });
+
         QUnit.test('the release of a finger outside the paper is not prevented', function(assert) {
             createPaper({ touchGestures: true });
             const outside = addOutside();
@@ -246,6 +256,19 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.strictEqual(rect.position().x, 140);
         });
 
+        QUnit.test('the press reads its own finger when a press on another paper reads the event first', function(assert) {
+            createPaper();
+            const otherPaper = paper;
+            const otherRectEl = rectEl;
+            createPaper({ touchGestures: true });
+            fire('touchstart', [finger(2, otherRectEl, 300, 300)], [finger(2, otherRectEl, 300, 300)]);
+            fire('touchstart', [finger(1, rectEl, 300, 300)], [finger(2, otherRectEl, 300, 300), finger(1, rectEl, 300, 300)]);
+            const moved = [finger(2, otherRectEl, 350, 300), finger(1, rectEl, 340, 300)];
+            fire('touchmove', moved, moved);
+            assert.strictEqual(rect.position().x, 140);
+            otherPaper.remove();
+        });
+
         QUnit.test('the press ends at its own finger when two fingers are released in one event', function(assert) {
             createPaper({ touchGestures: true });
             const outside = addOutside();
@@ -257,7 +280,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.strictEqual(clientX, 330);
         });
 
-        QUnit.test('a link label press is held the same way', function(assert) {
+        QUnit.test('a link label press waits the same way', function(assert) {
             createPaper({ touchGestures: true });
             const link = new joint.shapes.standard.Link({
                 source: { x: 400, y: 400 },
@@ -274,7 +297,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.deepEqual(names(), ['link:pointerdown', 'link:pointermove']);
         });
 
-        QUnit.test('a finger that reuses an identifier is held from where it starts', function(assert) {
+        QUnit.test('a finger that reuses an identifier waits from where it starts', function(assert) {
             createPaper({ touchGestures: true });
             paper.on('element:pointerdown', () => rect.remove());
             touch('touchstart', rectEl, 300, 300);
@@ -285,7 +308,7 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             assert.deepEqual(names().filter((name) => name.startsWith('blank:')), ['blank:pointerdown']);
         });
 
-        QUnit.test('a passed finger that reuses an identifier is held from where it starts', function(assert) {
+        QUnit.test('a passed finger that reuses an identifier waits from where it starts', function(assert) {
             createPaper({ touchGestures: true });
             const outside = addOutside();
             passToPaper(outside);
@@ -344,6 +367,14 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             createPaper({ touchGestures: true });
             pressAndDrag(300);
             startSecond(300);
+            assert.deepEqual(names(), ['element:pointerdown', 'element:pointerup']);
+        });
+
+        QUnit.test('ends the press of an element that was removed on press', function(assert) {
+            createPaper({ touchGestures: true });
+            paper.on('element:pointerdown', (view) => view.model.remove());
+            touch('touchstart', rectEl, 300, 300);
+            fire('touchstart', [finger(2, paper.svg, 500, 300)], [finger(1, rectEl, 300, 300), finger(2, paper.svg, 500, 300)]);
             assert.deepEqual(names(), ['element:pointerdown', 'element:pointerup']);
         });
 
@@ -831,6 +862,13 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             const { body } = document;
             const down = [...pair(300, 300, 500, 300), finger(3, body, 900, 300)];
             assert.notOk(fire('touchmove', [down[2]], down).defaultPrevented);
+        });
+
+        QUnit.test('a finger that does not count is left alone when it moves with the fingers of the gesture', function(assert) {
+            createPaper({ touchGestures: true });
+            start();
+            const moved = [finger(3, document.body, 910, 300), ...pair(310, 300, 510, 300)];
+            assert.notOk(fire('touchmove', moved, moved).defaultPrevented);
         });
     });
 

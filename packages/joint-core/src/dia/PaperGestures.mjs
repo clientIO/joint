@@ -16,12 +16,10 @@ const DOCUMENT_EVENTS = {
 };
 
 // Copies the given touch's properties to the event, where the paper reads the position (`clientX`, `clientY`).
-// `normalizeEvent()` fills in only what is missing, so the first changed touch does not replace it.
+// The handlers on `document` share one event, so the position that another press has written is replaced.
 const assignTouch = (evt, touch) => {
     for (const property in touch) {
-        if (evt[property] === undefined) {
-            evt[property] = touch[property];
-        }
+        if (property !== 'target') evt[property] = touch[property];
     }
     return evt;
 };
@@ -263,8 +261,11 @@ export class PaperGestures {
         this.paper.pointerup(cancelEvt);
     }
 
+    // A browser may list the changed touches of several nodes in one event, which it sends to each of those nodes.
+    // A gesture's event is one sent to the node of one of the gesture's touches.
     isGestureEvent(evt) {
-        return this.gesture !== null && Array.from(evt.changedTouches).some(({ identifier }) => this.touches.has(identifier));
+        if (!this.gesture) return false;
+        return Array.from(evt.changedTouches).some(({ identifier, target }) => target === evt.target && this.touches.has(identifier));
     }
 
     isFirstTouchEvent(evt) {
