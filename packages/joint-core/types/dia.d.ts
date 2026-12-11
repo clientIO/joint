@@ -1882,8 +1882,9 @@ export namespace Paper {
          * Turns two fingers on a touch screen into `paper:pan` and
          * `paper:pinch` events. Use it when the app pans and zooms the
          * paper from those events. A one-finger press then waits for
-         * `dragDistance` before it moves anything. `true` uses the defaults
-         * of `TouchGesturesOptions`. The paper reads it when it is created.
+         * `dragDistance` before it moves anything, and a second finger ends
+         * it (see `isPressCancelled()`). `true` uses the defaults of
+         * `TouchGesturesOptions`. The paper reads it when it is created.
          * @default false
          */
         touchGestures?: boolean | TouchGesturesOptions;

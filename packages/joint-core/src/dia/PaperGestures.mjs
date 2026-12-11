@@ -35,7 +35,6 @@ const findTouch = (touches, id) => {
 
 const findMidpoint = (touches, ids) => {
     const [first, second] = ids.map((id) => findTouch(touches, id));
-    if (!first || !second) return null;
     return {
         x: (first.clientX + second.clientX) / 2,
         y: (first.clientY + second.clientY) / 2
@@ -57,7 +56,7 @@ export class PaperGestures {
         this.pinchDistance = pinchDistance;
         // The touches the paper handles, by identifier. Each entry holds where the touch started and whether it was the first one.
         this.touches = new Map();
-        // The paper's open press. It holds the identifier of the pressing touch and the press's event data.
+        // The paper's open touch press. It holds the identifier of the pressing touch and the press's event data.
         this.press = null;
         // The gesture of two touches. It lasts from the second touch's `touchstart` until every touch has been released.
         this.gesture = null;
@@ -80,7 +79,7 @@ export class PaperGestures {
         let counted = false;
         for (const touch of evt.changedTouches) {
             const pressEvt = normalizeEvent(assignTouch(new $.Event(evt, { target: touch.target }), touch));
-            if (paper._guardsPress(pressEvt, paper.findView(pressEvt.target))) continue;
+            if (paper._isPressGuarded(pressEvt, paper.findView(pressEvt.target))) continue;
             this.addTouch(touch);
             counted = true;
         }
@@ -111,8 +110,8 @@ export class PaperGestures {
         if (evt.cancelable) evt.preventDefault();
         evt.stopPropagation();
         const { pair, data } = this.gesture;
-        const midpoint = pair && findMidpoint(evt.touches, pair.ids);
-        if (!midpoint) return;
+        if (!pair) return;
+        const midpoint = findMidpoint(evt.touches, pair.ids);
         const gap = findGap(evt.touches, pair.ids);
         const gestureEvt = normalizeEvent(new $.Event(evt, { data }));
         this.notifyPan(gestureEvt, pair, midpoint);
@@ -150,15 +149,16 @@ export class PaperGestures {
     }
 
     // A second touch starts a gesture and opens no press, so the map holds only the pressing touch.
+    // The map is empty for a mouse press.
     startPress(data) {
-        const [id = null] = this.touches.keys();
-        this.press = { data, id };
+        const [id] = this.touches.keys();
+        this.press = id === undefined ? null : { data, id };
     }
 
     isTouchMoveIgnored(evt) {
         if (evt.type !== 'touchmove') return false;
         const { press, paper, dragDistance } = this;
-        if (!press || press.id === null) return false;
+        if (!press) return false;
         const start = this.touches.get(press.id);
         const touch = findTouch(evt.changedTouches, press.id);
         // With no entry in the map, the pressing touch has been released and its `touchend` never reached
@@ -174,14 +174,14 @@ export class PaperGestures {
     // With several touches in one event, that may not be the pressing one.
     assignPressTouch(evt) {
         const { press } = this;
-        if (!press || press.id === null || !evt.changedTouches) return;
+        if (!press || !evt.changedTouches) return;
         const touch = findTouch(evt.changedTouches, press.id);
         if (touch) assignTouch(evt, touch);
     }
 
     isTouchEndIgnored(evt) {
         const { press } = this;
-        if (!press || press.id === null || !TOUCH_END_TYPES.includes(evt.type)) return false;
+        if (!press || !TOUCH_END_TYPES.includes(evt.type)) return false;
         // Another touch was released and the pressing one is still on the screen.
         return !findTouch(evt.changedTouches, press.id) && findTouch(evt.touches, press.id) !== null;
     }
@@ -251,7 +251,7 @@ export class PaperGestures {
     // Ends the open press as if its touch had been released. `evt` is the browser's touchstart of the new touch.
     cancelPress(evt) {
         const { press } = this;
-        if (!press || press.id === null) return;
+        if (!press) return;
         this.press = null;
         const cancelEvt = new $.Event(evt, {
             type: 'touchcancel',

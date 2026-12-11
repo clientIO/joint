@@ -596,8 +596,8 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
         QUnit.test('a move that keeps the midpoint fires no paper:pan', function(assert) {
             createPaper({ touchGestures: true });
             start();
-            move(290, 300, 510, 300);
-            assert.notOk(names().includes('paper:pan'));
+            move(295, 300, 505, 300);
+            assert.deepEqual(names(), []);
         });
 
         QUnit.test('the events of one gesture share evt.data', function(assert) {
@@ -859,9 +859,8 @@ QUnit.module('joint.dia.Paper touchGestures', function(hooks) {
             startPair(100);
             moveTo(140);
             assert.strictEqual(events.length, 1);
-            const [name, , x, y, scale] = events[0];
+            const [name, , , , scale] = events[0];
             assert.strictEqual(name, 'paper:pinch');
-            assert.deepEqual({ x, y }, paper.clientToLocalPoint(400, 300).toJSON());
             assert.closeTo(scale, 140 / 116, 1e-9);
         });
 

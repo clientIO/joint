@@ -3529,7 +3529,7 @@ export const Paper = View.extend({
 
         if (!isContextMenu) {
             // `contextmenu` is exempt: `contextMenuTrigger()` runs its own guard.
-            const guarded = this._guardsPress(evt, view);
+            const guarded = this._isPressGuarded(evt, view);
 
             if (guarded) return;
             this._gestures?.onPaperPointerDown(evt);
@@ -3972,7 +3972,7 @@ export const Paper = View.extend({
         return !!evt.pressCancelled;
     },
 
-    _guardsPress(evt, view) {
+    _isPressGuarded(evt, view) {
         // A press that did not hit a cell view is guarded too, so that DOM content
         // inside `el` (an overlay, a popup, a toolbar) can opt out of opening a blank
         // interaction. Only an explicit veto counts there: the full `guard()` also
