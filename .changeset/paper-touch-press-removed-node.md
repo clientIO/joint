@@ -2,4 +2,4 @@
 "@joint/core": patch
 ---
 
-dia.Paper - fix a touch press to keep moving and to end at its release when the pressed node is removed from the document
+dia.Paper - fix a touch press whose node leaves the document to keep moving and end at its release

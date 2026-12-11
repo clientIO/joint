@@ -13,6 +13,7 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
         const evt = new TouchEvent(type, {
             bubbles: true,
             cancelable: true,
+            composed: true,
             touches: down,
             changedTouches: changed
         });
@@ -83,6 +84,15 @@ QUnit.module('joint.dia.Paper touch press on a removed node', function(hooks) {
                 touch('touchstart', rectEl, 150, 150);
                 fire('touchcancel', [finger(1, rectEl, 150, 150)], []);
                 assert.deepEqual(pointerups(), ['element:pointerup']);
+            });
+
+            QUnit.test('a press on a node in a shadow tree that is removed on press ends at the release', function(assert) {
+                createPaper({ touchGestures });
+                const shadowHost = paper.el.appendChild(document.createElement('div'));
+                const node = shadowHost.attachShadow({ mode: 'open' }).appendChild(document.createElement('span'));
+                paper.on('blank:pointerdown', () => node.remove());
+                tap(node, 250, 250);
+                assert.deepEqual(pointerups(), ['blank:pointerup']);
             });
 
             QUnit.test('the tap after it starts a press of its own', function(assert) {

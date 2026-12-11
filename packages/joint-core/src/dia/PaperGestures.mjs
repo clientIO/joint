@@ -3,8 +3,6 @@ import { normalizeEvent } from '../util/index.mjs';
 
 const LISTENER_OPTIONS = { capture: true, passive: false };
 
-const TOUCH_END_TYPES = ['touchend', 'touchcancel'];
-
 // The share of the starting gap that the gap must change by before a pan pinches.
 const PAN_PINCH_RATIO = 0.2;
 
@@ -15,11 +13,11 @@ const DOCUMENT_EVENTS = {
     touchcancel: 'onTouchEnd'
 };
 
-// Copies the given touch's properties to the event, where the paper reads the position (`clientX`, `clientY`).
-// The handlers on `document` share one event, so the position that another press has written is replaced.
+// Copies the given touch's properties to the event, where the paper reads the position and the target.
+// The handlers on `document` share one event, so the values that another press has written are replaced.
 const assignTouch = (evt, touch) => {
     for (const property in touch) {
-        if (property !== 'target') evt[property] = touch[property];
+        evt[property] = touch[property];
     }
     return evt;
 };
@@ -76,7 +74,7 @@ export class PaperGestures {
         const { paper } = this;
         let counted = false;
         for (const touch of evt.changedTouches) {
-            const pressEvt = normalizeEvent(assignTouch(new $.Event(evt, { target: touch.target }), touch));
+            const pressEvt = normalizeEvent(assignTouch(new $.Event(evt), touch));
             if (paper._isPressGuarded(pressEvt, paper.findView(pressEvt.target))) continue;
             this.addTouch(touch);
             counted = true;
@@ -147,7 +145,6 @@ export class PaperGestures {
     }
 
     // A second touch starts a gesture and opens no press, so the map holds only the pressing touch.
-    // The map is empty for a mouse press.
     startPress(data) {
         const [id] = this.touches.keys();
         this.press = id === undefined ? null : { data, id };
@@ -167,7 +164,7 @@ export class PaperGestures {
     }
 
     // A touch event has no position of its own, and `normalizeEvent()` gives it that of its first changed touch.
-    // With several touches in one event, that may not be the pressing one.
+    // With several touches in one event, that touch may be another one, and the event may be the copy sent to its node.
     assignPressTouch(evt) {
         const { press } = this;
         if (!press || !evt.changedTouches) return;
@@ -177,7 +174,7 @@ export class PaperGestures {
 
     isTouchEndIgnored(evt) {
         const { press } = this;
-        if (!press || !TOUCH_END_TYPES.includes(evt.type)) return false;
+        if (!press || (evt.type !== 'touchend' && evt.type !== 'touchcancel')) return false;
         // Another touch's release must not end the press while the pressing touch is still on the screen.
         return !findTouch(evt.changedTouches, press.id) && findTouch(evt.touches, press.id) !== null;
     }
@@ -255,14 +252,10 @@ export class PaperGestures {
             data: press.data,
             pressCancelled: true
         });
-        const touch = findTouch(evt.touches, press.id);
-        cancelEvt.target = touch.target;
-        assignTouch(cancelEvt, touch);
-        this.paper.pointerup(cancelEvt);
+        this.paper.pointerup(assignTouch(cancelEvt, findTouch(evt.touches, press.id)));
     }
 
     // A browser may list the changed touches of several nodes in one event, which it sends to each of those nodes.
-    // A gesture's event is one sent to the node of one of the gesture's touches.
     isGestureEvent(evt) {
         if (!this.gesture) return false;
         return Array.from(evt.changedTouches).some(({ identifier, target }) => target === evt.target && this.touches.has(identifier));

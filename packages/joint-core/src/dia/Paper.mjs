@@ -703,7 +703,7 @@ export const Paper = View.extend({
         this.startListening();
         this._gestures = this.options.touchGestures ? new PaperGestures(this) : null;
         this._presses = [];
-        this._pressNodeEvents = null;
+        this._pressNodeController = null;
         this._onPressNodeTouch = this._onPressNodeTouch.bind(this);
 
         // Mouse wheel events buffer
@@ -3649,7 +3649,6 @@ export const Paper = View.extend({
 
         if (this._gestures?.isTouchEndIgnored(evt)) return;
         this._gestures?.assignPressTouch(evt);
-        this._gestures?.stopPress();
 
         this.undelegateDocumentEvents();
 
@@ -3659,7 +3658,7 @@ export const Paper = View.extend({
 
         // A touch event's target is the node the touch started on. When that node is out of the document,
         // the click goes to the node under the touch, which is what a mouse event's target is.
-        if (evt.type.startsWith('touch') && !clickTarget.isConnected) {
+        if (!clickTarget.isConnected) {
             clickTarget = elementFromPoint(this.el, normalizedEvt.clientX, normalizedEvt.clientY) || clickTarget;
         }
 
@@ -3964,14 +3963,16 @@ export const Paper = View.extend({
         this.eventData({ data: data }, { sourceView: view || null, mousemoved: 0 });
         this.delegateDocumentEvents(null, data);
         this._presses.push(data);
-        if (evt?.type === 'touchstart') this._delegatePressNodeEvents(evt.target);
+        if (evt?.type !== 'touchstart') return;
+        // For a touch inside a shadow tree, `evt.target` is the shadow host. The path starts at the touched node.
+        this._delegatePressNodeEvents(evt.originalEvent?.composedPath()[0] ?? evt.target);
     },
 
     // A touch sends its events to the node it started on. From a node that is out of the document
     // they do not reach the document listeners, so the paper also listens on the pressed node.
     _delegatePressNodeEvents(node) {
-        if (!this._pressNodeEvents) this._pressNodeEvents = new AbortController();
-        const { signal } = this._pressNodeEvents;
+        if (!this._pressNodeController) this._pressNodeController = new AbortController();
+        const { signal } = this._pressNodeController;
         for (const event of Object.keys(result(this, 'documentEvents'))) {
             if (!event.startsWith('touch')) continue;
             // A `touchmove` listener on the document is passive by default, so this one is passive too.
@@ -3992,9 +3993,10 @@ export const Paper = View.extend({
     },
 
     undelegateDocumentEvents() {
+        this._gestures?.stopPress();
         this._presses = [];
-        this._pressNodeEvents?.abort();
-        this._pressNodeEvents = null;
+        this._pressNodeController?.abort();
+        this._pressNodeController = null;
         return View.prototype.undelegateDocumentEvents.call(this);
     },
 
