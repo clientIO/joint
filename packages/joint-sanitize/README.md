@@ -61,6 +61,6 @@ yarn run test
 
 ## License
 
-[Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/)
+[MIT License](https://github.com/clientIO/joint/blob/master/packages/joint-sanitize/LICENSE)
 
 Copyright © 2013-2026 client IO

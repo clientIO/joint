@@ -17,6 +17,6 @@ open index.html
 
 ## License
 
-The *JointJS* library is licensed under the [Mozilla Public License 2.0](https://github.com/clientIO/joint/blob/master/LICENSE).
+The *JointJS* library is licensed under the [MIT License](https://github.com/clientIO/joint/blob/master/LICENSE).
 
 Copyright © 2013-2026 client IO
