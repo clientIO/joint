@@ -49,6 +49,36 @@ QUnit.module('util', function(hooks) {
         assert.equal(joint.util.isPercentage('-10%'), true, '\'-10%\' => true');
     });
 
+    QUnit.module('util.uuid()', function(hooks) {
+
+        const mathRandom = Math.random;
+
+        hooks.afterEach(function() {
+            Math.random = mathRandom;
+        });
+
+        QUnit.test('returns a version 4 UUID', function(assert) {
+            const pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+            const ids = Array.from({ length: 100 }, () => joint.util.uuid());
+            assert.deepEqual(ids.filter((id) => !pattern.test(id)), [], 'all match the format');
+            assert.equal(new Set(ids).size, ids.length, 'all differ');
+        });
+
+        QUnit.test('sets the version and the variant whatever the random digits', function(assert) {
+            Math.random = () => 0;
+            assert.equal(joint.util.uuid(), '00000000-0000-4000-8000-000000000000');
+            Math.random = () => 0.999;
+            assert.equal(joint.util.uuid(), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
+        });
+
+        QUnit.test('uses a random number for every digit except the version', function(assert) {
+            let count = 0;
+            Math.random = () => ((count++ * 7 + 3) % 16) / 16;
+            assert.equal(joint.util.uuid(), '3a18f6d4-b290-47e5-83a1-8f6d4b2907e5');
+            assert.equal(count, 31);
+        });
+    });
+
     QUnit.test('util.format.number', function(assert) {
 
         var res = {
@@ -713,6 +743,96 @@ QUnit.module('util', function(hooks) {
             assert.equal(joint.util.normalizeEvent(event).target, useElement);
         });
 
+    });
+
+    QUnit.module('util.containsEventTarget()', function(hooks) {
+
+        let hostEl;
+        let innerEl;
+        let siblingEl;
+
+        hooks.beforeEach(function() {
+            hostEl = document.createElement('div');
+            document.getElementById('qunit-fixture').appendChild(hostEl);
+            const shadowRoot = hostEl.attachShadow({ mode: 'open' });
+            innerEl = document.createElement('div');
+            const childEl = document.createElement('span');
+            innerEl.appendChild(childEl);
+            siblingEl = document.createElement('div');
+            shadowRoot.append(innerEl, siblingEl);
+        });
+
+        hooks.afterEach(function() {
+            hostEl.remove();
+        });
+
+        function dispatchFromChild(listener) {
+            document.addEventListener('mousedown', listener);
+            innerEl.firstChild.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, composed: true }));
+            document.removeEventListener('mousedown', listener);
+        }
+
+        QUnit.test('native event inside a shadow root', function(assert) {
+            const results = [];
+            dispatchFromChild((evt) => {
+                results.push(
+                    joint.util.containsEventTarget(innerEl, evt),
+                    joint.util.containsEventTarget(siblingEl, evt),
+                    joint.util.containsEventTarget(hostEl, evt)
+                );
+            });
+            assert.deepEqual(results, [true, false, true]);
+        });
+
+        QUnit.test('mvc event inside a shadow root', function(assert) {
+            const results = [];
+            dispatchFromChild((nativeEvt) => {
+                const evt = new $.Event(nativeEvt);
+                results.push(
+                    joint.util.containsEventTarget(innerEl, evt),
+                    joint.util.containsEventTarget(siblingEl, evt)
+                );
+            });
+            assert.deepEqual(results, [true, false]);
+        });
+
+        QUnit.test('event without composedPath()', function(assert) {
+            const evt = { target: innerEl.firstChild };
+            assert.ok(joint.util.containsEventTarget(innerEl, evt));
+            assert.notOk(joint.util.containsEventTarget(siblingEl, evt));
+        });
+
+        QUnit.test('event checked after its dispatch', function(assert) {
+            const lightEl = document.createElement('div');
+            const childEl = document.createElement('span');
+            lightEl.appendChild(childEl);
+            document.getElementById('qunit-fixture').appendChild(lightEl);
+            const evt = new MouseEvent('mousedown', { bubbles: true });
+            childEl.dispatchEvent(evt);
+
+            assert.deepEqual(evt.composedPath(), [], 'the path is empty after dispatch');
+            assert.ok(joint.util.containsEventTarget(lightEl, evt));
+            assert.notOk(joint.util.containsEventTarget(siblingEl, evt));
+
+            lightEl.remove();
+        });
+
+        QUnit.test('target removed during dispatch', function(assert) {
+            const lightEl = document.createElement('div');
+            const childEl = document.createElement('span');
+            lightEl.appendChild(childEl);
+            document.getElementById('qunit-fixture').appendChild(lightEl);
+            const results = [];
+            lightEl.addEventListener('mousedown', () => childEl.remove());
+            const listener = (evt) => results.push(joint.util.containsEventTarget(lightEl, evt));
+            document.addEventListener('mousedown', listener);
+            childEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            document.removeEventListener('mousedown', listener);
+
+            assert.deepEqual(results, [true]);
+
+            lightEl.remove();
+        });
     });
 
     QUnit.test('util.merge', function(assert) {
@@ -1972,4 +2092,76 @@ QUnit.module('util', function(hooks) {
         });
     });
 
+    QUnit.module('util.createSeededRandom()', function() {
+
+        QUnit.test('returns the known sequence of a seed', function(assert) {
+            const random = joint.util.createSeededRandom(42);
+            const expected = [
+                0.6011037519201636,
+                0.44829055899754167,
+                0.8524657934904099,
+                0.6697340414393693,
+                0.17481389874592423
+            ];
+            expected.forEach(function(value) {
+                assert.equal(random(), value);
+            });
+        });
+
+        QUnit.test('returns the same sequence for the same seed', function(assert) {
+            const a = joint.util.createSeededRandom(7);
+            const b = joint.util.createSeededRandom(7);
+            const c = joint.util.createSeededRandom(8);
+            const sequenceA = [];
+            const sequenceB = [];
+            const sequenceC = [];
+            for (let i = 0; i < 100; i++) {
+                sequenceA.push(a(), a(10), a(-5, 5));
+                sequenceB.push(b(), b(10), b(-5, 5));
+                sequenceC.push(c(), c(10), c(-5, 5));
+            }
+            assert.deepEqual(sequenceA, sequenceB);
+            assert.notDeepEqual(sequenceA, sequenceC);
+        });
+
+        QUnit.test('random() returns numbers from the interval [0, 1)', function(assert) {
+            const random = joint.util.createSeededRandom(0);
+            let inRange = true;
+            for (let i = 0; i < 10000; i++) {
+                const value = random();
+                if (value < 0 || value >= 1) inRange = false;
+            }
+            assert.ok(inRange);
+        });
+
+        QUnit.test('random(max) returns integers from the interval [0, max]', function(assert) {
+            const random = joint.util.createSeededRandom(1);
+            const values = new Set();
+            for (let i = 0; i < 1000; i++) values.add(random(3));
+            assert.deepEqual(Array.from(values).sort(function(a, b) { return a - b; }), [0, 1, 2, 3]);
+        });
+
+        QUnit.test('random(min, max) returns integers from the interval [min, max]', function(assert) {
+            const random = joint.util.createSeededRandom(2);
+            const values = new Set();
+            const switched = new Set();
+            for (let i = 0; i < 1000; i++) {
+                values.add(random(-2, 1));
+                switched.add(random(1, -2));
+            }
+            assert.deepEqual(Array.from(values).sort(function(a, b) { return a - b; }), [-2, -1, 0, 1]);
+            assert.deepEqual(Array.from(switched).sort(function(a, b) { return a - b; }), [-2, -1, 0, 1], 'switched min and max');
+        });
+
+        QUnit.test('converts the seed to an unsigned 32-bit integer', function(assert) {
+            const first = function(seed) {
+                return joint.util.createSeededRandom(seed)();
+            };
+            assert.equal(first(1.5), first(1));
+            assert.equal(first(-1), first(4294967295));
+            assert.equal(first(4294967296), first(0));
+            assert.equal(first(NaN), first(0));
+            assert.equal(first(Infinity), first(0));
+        });
+    });
 });

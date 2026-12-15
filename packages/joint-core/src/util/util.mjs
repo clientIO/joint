@@ -290,15 +290,54 @@ export const flattenObject = function(obj, delim, stop) {
     return ret;
 };
 
+// Returns a random (version 4) UUID, e.g. `3b241101-e2bb-4255-8caf-4136c566a962`.
 export const uuid = function() {
 
-    // credit: http://stackoverflow.com/posts/2117523/revisions
+    let id = '';
+    for (let i = 0; i < 32; i++) {
+        // the 32 hexadecimal digits are written in groups of 8-4-4-4-12
+        if (i === 8 || i === 12 || i === 16 || i === 20) id += '-';
+        if (i === 12) {
+            // the version of the UUID
+            id += '4';
+            continue;
+        }
+        let digit = Math.floor(Math.random() * 16);
+        // the variant of the UUID: the two highest bits of this digit are `10`
+        if (i === 16) digit = (digit & 3) | 8;
+        id += digit.toString(16);
+    }
+    return id;
+};
 
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-        var r = (Math.random() * 16) | 0;
-        var v = (c === 'x') ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-    });
+// Return a function returning pseudo-random numbers, the same sequence for the same `seed` (mulberry32):
+// - `random()` a number from the interval [0,1), like `Math.random()`,
+// - `random(max)` an integer from the interval [0,max],
+// - `random(min, max)` an integer from the interval [min,max] (bounds in either order).
+export const createSeededRandom = function(seed) {
+
+    let state = seed >>> 0;
+
+    const next = function() {
+        state = (state + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(state ^ (state >>> 15), state | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+
+    return function(min, max) {
+        if (min === undefined) return next();
+        if (max === undefined) {
+            max = min;
+            min = 0;
+        }
+        if (max < min) {
+            const temp = min;
+            min = max;
+            max = temp;
+        }
+        return Math.floor((next() * (max - min + 1)) + min);
+    };
 };
 
 // Generates global unique id and stores it as a property of the object, if provided.
@@ -345,6 +384,17 @@ export const normalizeEvent = function(evt) {
     evt.normalized = true;
 
     return evt;
+};
+
+// Whether the event target is inside `node`, as `node.contains(evt.target)`, but in the
+// composed tree: the path recorded when the event was dispatched, through shadow roots
+// and slots. Without the path (after dispatch), it checks the current DOM tree.
+export const containsEventTarget = function(node, evt) {
+
+    const { originalEvent = evt } = evt;
+    const path = originalEvent.composedPath?.() || [];
+    if (path.length > 0) return path.includes(node);
+    return node.contains(evt.target);
 };
 
 export const normalizeWheel = function(evt) {
@@ -820,10 +870,9 @@ export const breakText = function(text, size, styles = {}, opt = {}) {
 
 const UNSAFE_HTML_ELEMENTS = 'script, iframe, frame, frameset, object, embed, base, meta, link, noscript, animate, set';
 
-// Sanitize HTML
-// Based on https://gist.github.com/ufologist/5a0da51b2b9ef1b861c30254172ac3c9
-// Parses a string into an array of DOM nodes.
-// Then outputs it back as a string.
+// Returns the `html` without the elements listed in `UNSAFE_HTML_ELEMENTS`
+// and without the attributes checked below. It is a fixed denylist, not a complete sanitizer.
+// The string is parsed into an element, cleaned up there and serialized back.
 export const sanitizeHTML = function(html) {
 
     // Ignores tags that are invalid inside a <div> tag (e.g. <body>, <head>)
@@ -842,8 +891,8 @@ export const sanitizeHTML = function(html) {
             const attrName = name.toLowerCase();
             // eslint-disable-next-line no-control-regex
             const value = node.getAttribute(name).replace(/[\u0000-\u0020\u007F]/g, '').toLowerCase();
-            // Remove attribute names that start with "on" (e.g. onload, onerror...).
-            // Remove attribute values that start with "javascript:" pseudo protocol (e.g. `href="javascript:alert(1)"`).
+            // Drop the event handlers (`on*`), `srcdoc` and every attribute
+            // whose value is a `javascript:`, `data:` or `vbscript:` URL.
             if (attrName.startsWith('on') || attrName === 'srcdoc' || value.startsWith('javascript:') || value.startsWith('data:') || value.startsWith('vbscript:')) {
                 node.removeAttribute(name);
             }

@@ -58,6 +58,31 @@ QUnit.module('polyline', function() {
             assert.equal(Array.isArray(polyline.points), true);
             assert.equal(polyline.points.length, 0);
         });
+
+        QUnit.test('creates a new Polyline object from a polyline or a polygon', function(assert) {
+
+            [
+                new g.Polyline(['1 1', '2 2', '3 1']),
+                new g.Polygon(['1 1', '2 2', '3 1'])
+            ].forEach(function(source) {
+                const polyline = new g.Polyline(source);
+                assert.ok(polyline instanceof g.Polyline);
+                assert.equal(polyline.type, g.types.Polyline);
+                assert.equal(polyline.serialize(), '1,1 2,2 3,1');
+                // a copy: neither the array nor the points are shared
+                assert.notEqual(polyline.points, source.points);
+                assert.notEqual(polyline.points[0], source.points[0]);
+                polyline.points[0].x = 100;
+                polyline.points.pop();
+                assert.equal(source.serialize(), '1,1 2,2 3,1');
+            });
+
+            // without `new`
+            assert.equal(g.Polyline(new g.Polygon(['1 1', '2 2'])).serialize(), '1,1 2,2');
+            // an empty one
+            assert.equal(new g.Polyline(new g.Polyline()).points.length, 0);
+            assert.equal(new g.Polyline(new g.Polygon()).points.length, 0);
+        });
     });
 
     QUnit.module('parse', function() {
@@ -280,6 +305,20 @@ QUnit.module('polyline', function() {
         });
 
         QUnit.module('closestPointLength()', function() {
+
+            QUnit.test('accepts a point given as a plain object or a string', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 10', '20 0']);
+                const length = polyline.closestPointLength(new g.Point(3, 4));
+                assert.equal(length.toFixed(4), '4.9497');
+                assert.equal(polyline.closestPointLength({ x: 3, y: 4 }), length, 'plain object');
+                assert.equal(polyline.closestPointLength('3 4'), length, 'string');
+                assert.equal(polyline.closestPointLength('3@4'), length, 'string with @');
+                assert.equal(polyline.closestPointNormalizedLength('3 4'), 0.175, 'normalized length');
+                assert.equal(polyline.closestPoint('3 4').toString(), '3.5@3.5', 'closest point');
+                assert.equal(polyline.closestPointTangent('3 4').toString(), '3.5@3.5 13.5@13.5', 'tangent');
+                assert.equal(new g.Polygon(['0 0', '10 10', '20 0']).closestPoint('12 -3').toString(), '12@0', 'polygon');
+            });
 
             QUnit.test('sanity', function(assert) {
 
@@ -572,6 +611,68 @@ QUnit.module('polyline', function() {
                 point = new g.Point(15, 15);
                 assert.equal(polyline.containsPoint(point), false, 'point in self-intersection = outside');
             });
+
+            QUnit.test('returns true for a point inside when the horizontal ray goes through a vertex', function(assert) {
+
+                const numPoints = 16;
+                const radius = 50;
+                const points = [];
+                for (let i = 0; i < numPoints; i++) {
+                    const angle = 2 * Math.PI * i / numPoints;
+                    points.push(new g.Point(radius * Math.cos(angle), radius * Math.sin(angle)));
+                }
+                const polyline = new g.Polyline(points);
+
+                [-45, -17.5, -15, -10, -7.5, 0, 10, 45].forEach(function(x) {
+                    assert.equal(polyline.containsPoint(new g.Point(x, 0)), true, 'inside: x = ' + x);
+                });
+                [-60, -50.5, 50.5, 60].forEach(function(x) {
+                    assert.equal(polyline.containsPoint(new g.Point(x, 0)), false, 'outside: x = ' + x);
+                });
+            });
+
+            QUnit.test('counts a vertex on the ray once when the polyline crosses the ray, not when it touches it', function(assert) {
+
+                // a diamond: the ray from the center goes through the right vertex
+                const diamond = new g.Polyline([
+                    new g.Point(0, 10),
+                    new g.Point(10, 0),
+                    new g.Point(20, 10),
+                    new g.Point(10, 20)
+                ]);
+                assert.equal(diamond.containsPoint(new g.Point(10, 10)), true, 'ray crosses the polyline at a vertex');
+                assert.equal(diamond.containsPoint(new g.Point(-5, 10)), false, 'ray through two vertices');
+                assert.equal(diamond.containsPoint(new g.Point(5, 0)), false, 'ray touches the top vertex');
+                assert.equal(diamond.containsPoint(new g.Point(5, 20)), false, 'ray touches the bottom vertex');
+
+                // a shape with a horizontal side on the ray
+                const step = new g.Polyline([
+                    new g.Point(0, 0),
+                    new g.Point(30, 0),
+                    new g.Point(30, 10),
+                    new g.Point(20, 10),
+                    new g.Point(20, 20),
+                    new g.Point(0, 20)
+                ]);
+                assert.equal(step.containsPoint(new g.Point(10, 10)), true, 'ray along a side, point inside');
+                assert.equal(step.containsPoint(new g.Point(-5, 10)), false, 'ray along a side, point outside');
+                assert.equal(step.containsPoint(new g.Point(25, 10)), true, 'point on the side');
+                assert.equal(step.containsPoint(new g.Point(35, 10)), false, 'point collinear with the side, outside');
+            });
+
+            QUnit.test('accepts a plain point', function(assert) {
+
+                const polyline = new g.Polyline([
+                    new g.Point(0, 0),
+                    new g.Point(20, 0),
+                    new g.Point(20, 20),
+                    new g.Point(0, 20)
+                ]);
+                assert.equal(polyline.containsPoint({ x: 10, y: 10 }), true, 'inside');
+                assert.equal(polyline.containsPoint({ x: 0, y: 0 }), true, 'on a vertex');
+                assert.equal(polyline.containsPoint({ x: 20, y: 10 }), true, 'on a side');
+                assert.equal(polyline.containsPoint({ x: 30, y: 10 }), false, 'outside');
+            });
         });
 
         QUnit.module('convexHull()', function(assert) {
@@ -772,6 +873,57 @@ QUnit.module('polyline', function() {
                 polyline1 = new g.Polyline([]);
                 polyline2 = new g.Polyline([]);
                 assert.equal(polyline1.equals(polyline2), true);
+            });
+        });
+
+        QUnit.module('intersectionWithLine()', function() {
+
+            const toStrings = (points) => points.map((point) => point.toString());
+
+            QUnit.test('returns null when the line does not meet the polyline', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 10', '20 0', '30 10']);
+                assert.equal(polyline.intersectionWithLine(new g.Line('0 20', '30 20')), null, 'no intersection');
+                assert.equal(new g.Polyline().intersectionWithLine(new g.Line('0 5', '30 5')), null, 'no points');
+                assert.equal(new g.Polyline(['5 5']).intersectionWithLine(new g.Line('0 5', '30 5')), null, 'single point');
+            });
+
+            QUnit.test('returns the points in the order of the segments', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 10', '20 0', '30 10']);
+                assert.deepEqual(toStrings(polyline.intersectionWithLine(new g.Line('0 5', '30 5'))), ['5@5', '15@5', '25@5'], 'all segments');
+                assert.deepEqual(toStrings(polyline.intersectionWithLine(new g.Line('30 5', '0 5'))), ['5@5', '15@5', '25@5'], 'reversed line');
+                assert.deepEqual(toStrings(polyline.intersectionWithLine(new g.Line('0 5', '8 5'))), ['5@5'], 'one segment');
+                assert.deepEqual(toStrings(new g.Line('0 5', '30 5').intersect(polyline)), ['5@5', '15@5', '25@5'], 'line.intersect(polyline)');
+            });
+
+            QUnit.test('returns a point for each segment that meets the line in a vertex', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 10', '20 0', '30 10']);
+                assert.deepEqual(toStrings(polyline.intersectionWithLine(new g.Line('0 10', '30 10'))), ['10@10', '10@10', '30@10'], 'inner vertex and last point');
+                assert.deepEqual(toStrings(polyline.intersectionWithLine(new g.Line('-5 5', '5 -5'))), ['0@0'], 'first point');
+            });
+
+            QUnit.test('does not change the line', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 10', '20 0', '30 10']);
+                const line = new g.Line('0 5', '30 5');
+                polyline.intersectionWithLine(line);
+                assert.equal(line.toString(), '0@5 30@5');
+            });
+
+            QUnit.test('polygon: includes the closing segment', function(assert) {
+
+                const points = ['0 0', '20 0', '10 20'];
+                const polygon = new g.Polygon(points);
+                const line = new g.Line('0 10', '10 10');
+                assert.deepEqual(toStrings(polygon.intersectionWithLine(line)), ['5@10'], 'polygon');
+                assert.equal(new g.Polyline(points).intersectionWithLine(line), null, 'polyline of the same points');
+                assert.deepEqual(toStrings(polygon.intersectionWithLine(new g.Line('-10 10', '30 10'))), ['15@10', '5@10'], 'through');
+                assert.deepEqual(toStrings(polygon.intersectionWithLine(new g.Line('-10 0', '30 0'))), ['20@0', '0@0'], 'through two vertices');
+                assert.deepEqual(toStrings(new g.Polygon(['0 0', '20 0', '10 20', '0 0']).intersectionWithLine(new g.Line('-10 10', '30 10'))), ['15@10', '5@10'], 'first point repeated at the end');
+                assert.equal(polygon.intersectionWithLine(new g.Line('-10 30', '30 30')), null, 'no intersection');
+                assert.equal(new g.Polygon().intersectionWithLine(new g.Line('-10 10', '30 10')), null, 'no points');
             });
         });
 
@@ -1134,6 +1286,26 @@ QUnit.module('polyline', function() {
                 assert.equal(polyline.tangentAtLength(-14).toString(), '20@4 20@-6');
                 assert.equal(polyline.tangentAtLength(-20).toString(), '20@10 20@0');
                 assert.equal(polyline.tangentAtLength(-10000).toString(), '10@0 10@10');
+            });
+        });
+
+        QUnit.module('transform(matrix)', function() {
+
+            QUnit.test('applies the matrix to every point and returns the polyline', function(assert) {
+
+                const polyline = new g.Polyline(['0 0', '10 0', '10 10']);
+                assert.equal(polyline.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), polyline);
+                assert.equal(polyline.serialize(), '10,-20 30,-15 20,15');
+                assert.equal(new g.Polyline().transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }).points.length, 0, 'no points');
+                assert.equal(new g.Polyline(['1 2', '3 4']).transform({ e: 10, f: -5 }).serialize(), '11,-3 13,-1', 'missing fields');
+            });
+
+            QUnit.test('polygon', function(assert) {
+
+                const polygon = new g.Polygon(['0 0', '10 0', '10 10']);
+                assert.equal(polygon.transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }), polygon);
+                assert.ok(polygon instanceof g.Polygon);
+                assert.equal(polygon.serialize(), '10,-20 30,-15 20,15');
             });
         });
 

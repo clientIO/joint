@@ -16,6 +16,22 @@ new linkTools.Vertices({
     vertexAdding: { interactiveLinkNode: 'wrapper' },
 });
 
+new linkTools.Vertices({
+    vertexAdding: {
+        validate: function({ event, view, tool }: linkTools.Vertices.ValidateParams): boolean {
+            return this === tool && view.model.isLink() && !(event.ctrlKey || event.metaKey);
+        }
+    },
+});
+
+const validate: linkTools.Vertices.ValidateCallback = ({ event }) => !!event.shiftKey;
+new linkTools.Vertices({
+    vertexAdding: {
+        interactiveLinkNode: 'line',
+        validate
+    },
+});
+
 class MySegmentHandle extends linkTools.Segments.SegmentHandle {
 }
 

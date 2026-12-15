@@ -54,6 +54,7 @@ import * as anchors from '../anchors/index.mjs';
 
 import $ from '../mvc/Dom/index.mjs';
 import { GridLayerView } from './GridLayerView.mjs';
+import { getEventTargetInRootOf } from './event-target.mjs';
 
 const paperLayers = {
     GRID: 'grid',
@@ -2105,7 +2106,11 @@ export const Paper = View.extend({
         const mountedList = updates.mountedList;
         for (var i = 0, n = Math.min(mountedList.length, batchSize); i < n; i++) {
             const { key: cid } = mountedList.peekHead();
-            const view = viewsRegistry[cid];
+            // The mounted list holds the cells that passed the visibility check,
+            // including those still waiting for their first render. Such a cell
+            // has no view yet, only a placeholder: `checkUnmountedViews()` moved it
+            // here and scheduled the render (e.g. a later frame of an async paper).
+            const view = viewsRegistry[cid] || this._viewPlaceholders[cid];
             if (!view) {
                 // A view (not a cell view) has been removed from the paper.
                 // Remove it from the mounted list and continue.
@@ -3637,6 +3642,8 @@ export const Paper = View.extend({
 
         this.undelegateDocumentEvents();
 
+        const clickTarget = getEventTargetInRootOf(this.el, evt);
+
         var normalizedEvt = normalizeEvent(evt);
 
         var localPoint = this.snapToGrid(normalizedEvt.clientX, normalizedEvt.clientY);
@@ -3653,7 +3660,11 @@ export const Paper = View.extend({
         }
 
         if (!normalizedEvt.isPropagationStopped()) {
-            this.pointerclick(new $.Event(evt.originalEvent, { type: 'click', data: evt.data }));
+            this.pointerclick(new $.Event(evt.originalEvent, {
+                type: 'click',
+                data: evt.data,
+                target: clickTarget
+            }));
         }
 
         this.delegateEvents();
@@ -3801,14 +3812,10 @@ export const Paper = View.extend({
         const localPoint = this.snapToGrid(originalEvent.clientX, originalEvent.clientY);
         const { deltaX, deltaY } = normalizeWheel(originalEvent);
 
-        const pinchHandlers = this._events['paper:pinch'];
-
-        // Touchpad devices will send a fake CTRL press when a pinch is performed
-        //
-        // We also check if there are any subscribers to paper:pinch event. If there are none,
-        // just skip the entire block of code (we don't want to blindly call
-        // .preventDefault() if we really don't have to).
-        if (evt.ctrlKey && pinchHandlers && pinchHandlers.length > 0) {
+        // A touchpad pinch arrives as a wheel event with `ctrlKey` set.
+        // Take it over (and block browser zoom) only if `paper:pinch` has listeners.
+        const isPinch = evt.ctrlKey && this._events['paper:pinch']?.length > 0;
+        if (isPinch) {
             // This is a pinch gesture, it's safe to assume that we must call .preventDefault()
             originalEvent.preventDefault();
             this._mw_evt_buffer.event = evt;

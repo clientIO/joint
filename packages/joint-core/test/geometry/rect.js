@@ -117,6 +117,41 @@ QUnit.module('rect', function() {
                 assert.ok(r1.round().equals(new g.Rect(10, 20, 30, 40)));
                 assert.ok(r2.round().equals(new g.Rect(5, 25, 40, 30)));
             });
+
+            QUnit.test('returns a copy when there is no transformation, takes an angle given as a string', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.notEqual(rect.bbox(), rect);
+                assert.equal(rect.bbox().toString(), '10@20 40@60');
+                assert.notEqual(rect.bbox(0), rect);
+                assert.equal(rect.bbox(null).toString(), '10@20 40@60');
+                assert.equal(rect.bbox('90').round().toString(), rect.bbox(90).round().toString());
+            });
+
+            QUnit.test('returns the bounding box of the rectangle transformed by a matrix', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                const bbox = rect.bbox({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 });
+                assert.ok(bbox instanceof g.Rect);
+                assert.notEqual(bbox, rect);
+                assert.equal(rect.toString(), '10@20 40@60', 'the rectangle is not changed');
+                assert.equal(bbox.toString(), '-30@45 70@180');
+                assert.equal(rect.bbox({ a: 1, b: 0, c: 0, d: 1, e: 5, f: 6 }).toString(), '15@26 45@66', 'translation');
+                assert.equal(rect.bbox({ a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 }).toString(), '-60@10 -20@40', 'rotation by 90 degrees');
+                assert.equal(rect.bbox({ e: 5, f: 6 }).toString(), '15@26 45@66', 'missing fields');
+                assert.equal(rect.bbox({}).toString(), '10@20 40@60', 'no fields');
+                // the bounding box of the four transformed corners
+                const corners = [rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft()];
+                assert.equal(bbox.toString(), new g.Polygon(corners).transform({ a: 2, b: 0.5, c: -1, d: 3, e: 10, f: -20 }).bbox().toString());
+                // matrices that make each of the corners the outermost one
+                [
+                    { a: 2, b: -0.5, c: 1, d: 3, e: 10, f: -20 },
+                    { a: -2, b: 0.5, c: 1, d: -3, e: 0, f: 0 },
+                    { a: 0.5, b: 2, c: 3, d: -1, e: -7, f: 4 }
+                ].forEach(function(matrix, index) {
+                    assert.equal(rect.bbox(matrix).toString(), new g.Polygon(corners).transform(matrix).bbox().toString(), 'matrix ' + index);
+                });
+            });
         });
 
         QUnit.module('rotateAroundCenter()', function() {
@@ -272,8 +307,106 @@ QUnit.module('rect', function() {
             // TODO: implement
         });
 
+        QUnit.module('intersectionWithLine(line)', function() {
+
+            const toStrings = (points) => points.map((point) => point.toString());
+
+            QUnit.test('returns null when the line does not meet the rectangle', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.equal(rect.intersectionWithLine(new g.Line('0 0', '100 0')), null, 'outside');
+                assert.equal(rect.intersectionWithLine(new g.Line('20 30', '30 50')), null, 'inside');
+                assert.equal(rect.intersectionWithLine(new g.Line('25 40', '25 40')), null, 'line of no length');
+            });
+
+            QUnit.test('returns a single point for a line starting inside', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 40', '25 0'))), ['25@20'], 'top');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 40', '100 40'))), ['40@40'], 'right');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 40', '25 100'))), ['25@60'], 'bottom');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 40', '0 40'))), ['10@40'], 'left');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 0', '25 20'))), ['25@20'], 'ends on a side');
+            });
+
+            QUnit.test('returns the points in the order of the sides (top, right, bottom, left)', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('0 40', '100 40'))), ['40@40', '10@40'], 'horizontal');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('100 40', '0 40'))), ['40@40', '10@40'], 'horizontal, reversed');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('25 0', '25 100'))), ['25@20', '25@60'], 'vertical');
+                assert.deepEqual(toStrings(new g.Line('0 40', '100 40').intersect(rect)), ['40@40', '10@40'], 'line.intersect(rect)');
+            });
+
+            QUnit.test('returns a corner once', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('0 30', '20 10'))), ['10@20'], 'through a corner');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('0 0', '10 20'))), ['10@20'], 'ends in a corner');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('10 20', '40 60'))), ['10@20', '40@60'], 'from a corner to the opposite one');
+            });
+
+            QUnit.test('returns the corners for a line along a side', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('0 20', '100 20'))), ['40@20', '10@20'], 'top side');
+                assert.deepEqual(toStrings(rect.intersectionWithLine(new g.Line('10 0', '10 100'))), ['10@20', '10@60'], 'left side');
+            });
+
+            QUnit.test('works with a rectangle of no width or height', function(assert) {
+
+                const line = new g.Line('0 40', '100 40');
+                assert.deepEqual(toStrings(new g.Rect(10, 20, 0, 40).intersectionWithLine(line)), ['10@40'], 'no width');
+                assert.deepEqual(toStrings(new g.Rect(10, 20, 30, 0).intersectionWithLine(new g.Line('25 0', '25 100'))), ['25@20'], 'no height');
+                assert.equal(new g.Rect(10, 20, 0, 0).intersectionWithLine(new g.Line('0 10', '20 30')), null, 'no size');
+            });
+        });
+
         QUnit.module('intersectionWithLineFromCenterToPoint(point, angle)', function() {
-            // TODO: implement
+
+            QUnit.test('returns the point on the side the line from the center goes through', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(25, 0)).toString(), '25@20', 'top');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(100, 40)).toString(), '40@40', 'right');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(25, 100)).toString(), '25@60', 'bottom');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(0, 40)).toString(), '10@40', 'left');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(100, 100)).toString(), '40@52', 'not perpendicular');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(40, 40)).toString(), '40@40', 'point on a side');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint({ x: 100, y: 40 }).toString(), '40@40', 'plain object');
+            });
+
+            QUnit.test('returns a corner', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(55, 0)).toString(), '40@20', 'top right');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(-5, 80)).toString(), '10@60', 'bottom left');
+            });
+
+            QUnit.test('returns undefined for a point inside the rectangle', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(30, 45)), undefined, 'inside');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(25, 40)), undefined, 'center');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(30, 45), 30), undefined, 'inside, with an angle');
+            });
+
+            QUnit.test('takes the rotation of the rectangle into account', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(100, 40), 0).toString(), '40@40', 'no rotation');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(100, 40), 90).round(6).toString(), '45@40', 'rotated by 90, to the right');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(25, 0), 90).round(6).toString(), '25@25', 'rotated by 90, to the top');
+                assert.equal(rect.intersectionWithLineFromCenterToPoint(new g.Point(100, 40), 45).round(6).toString(), '46.213203@40', 'rotated by 45');
+            });
+
+            QUnit.test('does not change the point', function(assert) {
+
+                const rect = new g.Rect(10, 20, 30, 40);
+                const point = new g.Point(100, 40);
+                rect.intersectionWithLineFromCenterToPoint(point, 45);
+                assert.equal(point.toString(), '100@40');
+            });
         });
 
         QUnit.module('leftLine()', function() {

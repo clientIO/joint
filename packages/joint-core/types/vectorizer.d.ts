@@ -54,7 +54,7 @@ export namespace Vectorizer {
         safe?: boolean;
     }
 
-    // modifiable Matrix. SVGMatrix doesn't allow set on properties or a constructor.
+    /** Plain-object 2D affine matrix with the same components as `SVGMatrix`. */
     interface Matrix {
         a: number;
         b: number;
@@ -286,13 +286,13 @@ interface VStatic {
 
     createSVGPoint(x: number, y: number): SVGPoint;
 
-    transformRect(r: g.PlainRect, matrix: SVGMatrix): g.Rect;
+    transformRect(r: g.PlainRect, matrix: SVGMatrix | Partial<g.PlainMatrix>): g.Rect;
 
-    transformPoint(p: g.PlainPoint, matrix: SVGMatrix): g.Point;
+    transformPoint(p: g.PlainPoint, matrix: SVGMatrix | Partial<g.PlainMatrix>): g.Point;
 
-    transformLine(p: g.Line, matrix: SVGMatrix): g.Line;
+    transformLine(p: g.Line, matrix: SVGMatrix | Partial<g.PlainMatrix>): g.Line;
 
-    transformPolyline(p: g.Polyline | g.PlainPoint[], matrix: SVGMatrix): g.Polyline;
+    transformPolyline(p: g.Polyline | g.PlainPoint[], matrix: SVGMatrix | Partial<g.PlainMatrix>): g.Polyline;
 
     styleToObject(styleString: string): { [key: string]: string };
 

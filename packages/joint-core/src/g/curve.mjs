@@ -3,6 +3,7 @@ import { Rect } from './rect.mjs';
 import { Line } from './line.mjs';
 import { Polyline } from './polyline.mjs';
 import { types } from './types.mjs';
+import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
 
 const {
     abs,
@@ -14,6 +15,144 @@ const {
 
 // see `isLine()`
 const LINE_TOLERANCE = 1e-9;
+
+// The largest number of times `getSubdivisions()` divides the curve in two: at most 2^20 (about a million) subdivisions.
+// The default precision needs 6 iterations, a precision of 10 needs 18 to 20.
+const MAX_SUBDIVISION_ITERATIONS = 20;
+
+// Returns the coordinates of the five skeleton points of the curve divided at `t`.
+// De Casteljau's algorithm, written the way `Point.prototype.lerp()` computes it.
+// Expects `t` between 0 and 1 (exclusive).
+function getSkeletonCoordinates(curve, t) {
+    const { start, controlPoint1, controlPoint2, end } = curve;
+    const mt = 1 - t;
+    const midpoint1X = mt * start.x + t * controlPoint1.x;
+    const midpoint1Y = mt * start.y + t * controlPoint1.y;
+    const midpoint2X = mt * controlPoint1.x + t * controlPoint2.x;
+    const midpoint2Y = mt * controlPoint1.y + t * controlPoint2.y;
+    const midpoint3X = mt * controlPoint2.x + t * end.x;
+    const midpoint3Y = mt * controlPoint2.y + t * end.y;
+    const subControl1X = mt * midpoint1X + t * midpoint2X;
+    const subControl1Y = mt * midpoint1Y + t * midpoint2Y;
+    const subControl2X = mt * midpoint2X + t * midpoint3X;
+    const subControl2Y = mt * midpoint2Y + t * midpoint3Y;
+    return {
+        startControlPoint1X: midpoint1X,
+        startControlPoint1Y: midpoint1Y,
+        startControlPoint2X: subControl1X,
+        startControlPoint2Y: subControl1Y,
+        dividerX: mt * subControl1X + t * subControl2X,
+        dividerY: mt * subControl1Y + t * subControl2Y,
+        dividerControlPoint1X: subControl2X,
+        dividerControlPoint1Y: subControl2Y,
+        dividerControlPoint2X: midpoint3X,
+        dividerControlPoint2Y: midpoint3Y
+    };
+}
+
+// The coordinate in the middle of two coordinates.
+// Written the way `Point.prototype.lerp()` computes it for `t = 0.5`, so that the results are the same.
+function midCoordinate(a, b) {
+    return 0.5 * a + 0.5 * b;
+}
+
+// Divides every curve in two at `t = 0.5`. Returns the coordinates of the halves
+// (8 numbers per curve: start, control points, end).
+function divideCurves(coords) {
+    const n = coords.length;
+    const newCoords = new Float64Array(2 * n);
+    for (let i = 0, j = 0; i < n; i += 8, j += 16) {
+
+        // dividing at t = 0.5 (not at middle length!)
+        const startX = coords[i];
+        const startY = coords[i + 1];
+        const endX = coords[i + 6];
+        const endY = coords[i + 7];
+        const midpoint1X = midCoordinate(startX, coords[i + 2]);
+        const midpoint1Y = midCoordinate(startY, coords[i + 3]);
+        const midpoint2X = midCoordinate(coords[i + 2], coords[i + 4]);
+        const midpoint2Y = midCoordinate(coords[i + 3], coords[i + 5]);
+        const midpoint3X = midCoordinate(coords[i + 4], endX);
+        const midpoint3Y = midCoordinate(coords[i + 5], endY);
+        const subControl1X = midCoordinate(midpoint1X, midpoint2X);
+        const subControl1Y = midCoordinate(midpoint1Y, midpoint2Y);
+        const subControl2X = midCoordinate(midpoint2X, midpoint3X);
+        const subControl2Y = midCoordinate(midpoint2Y, midpoint3Y);
+        const dividerX = midCoordinate(subControl1X, subControl2X);
+        const dividerY = midCoordinate(subControl1Y, subControl2Y);
+
+        newCoords[j] = startX;
+        newCoords[j + 1] = startY;
+        newCoords[j + 2] = midpoint1X;
+        newCoords[j + 3] = midpoint1Y;
+        newCoords[j + 4] = subControl1X;
+        newCoords[j + 5] = subControl1Y;
+        newCoords[j + 6] = dividerX;
+        newCoords[j + 7] = dividerY;
+        newCoords[j + 8] = dividerX;
+        newCoords[j + 9] = dividerY;
+        newCoords[j + 10] = subControl2X;
+        newCoords[j + 11] = subControl2Y;
+        newCoords[j + 12] = midpoint3X;
+        newCoords[j + 13] = midpoint3Y;
+        newCoords[j + 14] = endX;
+        newCoords[j + 15] = endY;
+    }
+    return newCoords;
+}
+
+// Returns the sum of the distances between the start and the end of the curves
+// (8 numbers per curve: start, control points, end).
+function measureCurves(coords) {
+    let length = 0;
+    for (let i = 0, n = coords.length; i < n; i += 8) {
+        const x = coords[i] - coords[i + 6];
+        const y = coords[i + 1] - coords[i + 7];
+        length += sqrt((x * x) + (y * y));
+    }
+    return length;
+}
+
+// Creates a curve from the coordinates of its start, control points and end.
+// @perf The `Curve` constructor is skipped on purpose. It copies every point it is given,
+// so a curve created from four new points would cost eight points. `getSubdivisions()` creates
+// tens to thousands of curves in one call. The result is the same as `new Curve(...)`.
+function fastCurve(startX, startY, control1X, control1Y, control2X, control2Y, endX, endY) {
+    const curve = Object.create(Curve.prototype);
+    curve.start = new Point(startX, startY);
+    curve.controlPoint1 = new Point(control1X, control1Y);
+    curve.controlPoint2 = new Point(control2X, control2Y);
+    curve.end = new Point(endX, endY);
+    return curve;
+}
+
+// Creates a line from the coordinates of its start and end.
+// @perf The `Line` constructor copies every point it is given, so a line created from
+// two new points would cost four points. The points of an empty line are set instead.
+// The result is the same as `new Line(...)`.
+function fastLine(startX, startY, endX, endY) {
+    const line = new Line();
+    const { start, end } = line;
+    start.x = startX;
+    start.y = startY;
+    end.x = endX;
+    end.y = endY;
+    return line;
+}
+
+// Creates the curves from their coordinates (8 numbers per curve: start, control points, end).
+function createCurves(coords) {
+    const curves = [];
+    for (let i = 0, n = coords.length; i < n; i += 8) {
+        curves.push(fastCurve(
+            coords[i], coords[i + 1],
+            coords[i + 2], coords[i + 3],
+            coords[i + 4], coords[i + 5],
+            coords[i + 6], coords[i + 7]
+        ));
+    }
+    return curves;
+}
 
 export const Curve = function(p1, p2, p3, p4) {
 
@@ -31,138 +170,101 @@ export const Curve = function(p1, p2, p3, p4) {
     this.end = new Point(p4);
 };
 
-// Curve passing through points.
-// Ported from C# implementation by Oleg V. Polikarpotchkin and Peter Lee (http://www.codeproject.com/KB/graphics/BezierSpline.aspx).
+// Returns the curves of a smooth spline passing through the points.
+// The curves join with the same tangent and curvature, and the spline has
+// no curvature at its start and end (a natural cubic spline).
 // @param {array} points Array of points through which the smooth line will go.
 // @return {array} curves.
-Curve.throughPoints = (function() {
+Curve.throughPoints = function(points) {
 
-    // Get open-ended Bezier Spline Control Points.
-    // @param knots Input Knot Bezier spline points (At least two points!).
-    // @param firstControlPoints Output First Control points. Array of knots.length - 1 length.
-    // @param secondControlPoints Output Second Control points. Array of knots.length - 1 length.
-    function getCurveControlPoints(knots) {
-
-        var firstControlPoints = [];
-        var secondControlPoints = [];
-        var n = knots.length - 1;
-        var i;
-
-        // Special case: Bezier curve should be a straight line.
-        if (n == 1) {
-            // 3P1 = 2P0 + P3
-            firstControlPoints[0] = new Point(
-                (2 * knots[0].x + knots[1].x) / 3,
-                (2 * knots[0].y + knots[1].y) / 3
-            );
-
-            // P2 = 2P1 – P0
-            secondControlPoints[0] = new Point(
-                2 * firstControlPoints[0].x - knots[0].x,
-                2 * firstControlPoints[0].y - knots[0].y
-            );
-
-            return [firstControlPoints, secondControlPoints];
-        }
-
-        // Calculate first Bezier control points.
-        // Right hand side vector.
-        var rhs = [];
-
-        // Set right hand side X values.
-        for (i = 1; i < n - 1; i++) {
-            rhs[i] = 4 * knots[i].x + 2 * knots[i + 1].x;
-        }
-
-        rhs[0] = knots[0].x + 2 * knots[1].x;
-        rhs[n - 1] = (8 * knots[n - 1].x + knots[n].x) / 2.0;
-
-        // Get first control points X-values.
-        var x = getFirstControlPoints(rhs);
-
-        // Set right hand side Y values.
-        for (i = 1; i < n - 1; ++i) {
-            rhs[i] = 4 * knots[i].y + 2 * knots[i + 1].y;
-        }
-
-        rhs[0] = knots[0].y + 2 * knots[1].y;
-        rhs[n - 1] = (8 * knots[n - 1].y + knots[n].y) / 2.0;
-
-        // Get first control points Y-values.
-        var y = getFirstControlPoints(rhs);
-
-        // Fill output arrays.
-        for (i = 0; i < n; i++) {
-            // First control point.
-            firstControlPoints.push(new Point(x[i], y[i]));
-
-            // Second control point.
-            if (i < n - 1) {
-                secondControlPoints.push(new Point(
-                    2 * knots [i + 1].x - x[i + 1],
-                    2 * knots[i + 1].y - y[i + 1]
-                ));
-
-            } else {
-                secondControlPoints.push(new Point(
-                    (knots[n].x + x[n - 1]) / 2,
-                    (knots[n].y + y[n - 1]) / 2
-                ));
-            }
-        }
-
-        return [firstControlPoints, secondControlPoints];
+    if (!points || (Array.isArray(points) && points.length < 2)) {
+        throw new Error('At least 2 points are required');
     }
 
-    // Solves a tridiagonal system for one of coordinates (x or y) of first Bezier control points.
-    // @param rhs Right hand side vector.
-    // @return Solution vector.
-    function getFirstControlPoints(rhs) {
-
-        var n = rhs.length;
-        // `x` is a solution vector.
-        var x = [];
-        var tmp = [];
-        var b = 2.0;
-
-        x[0] = rhs[0] / b;
-
-        // Decomposition and forward substitution.
-        for (var i = 1; i < n; i++) {
-            tmp[i] = 1 / b;
-            b = (i < n - 1 ? 4.0 : 3.5) - tmp[i];
-            x[i] = (rhs[i] - x[i - 1]) / b;
-        }
-
-        for (i = 1; i < n; i++) {
-            // Backsubstitution.
-            x[n - i - 1] -= tmp[n - i] * x[n - i];
-        }
-
-        return x;
+    // The spline consists of `count` curves between `count + 1` points.
+    const count = points.length - 1;
+    const xs = [];
+    const ys = [];
+    for (let i = 0; i <= count; i++) {
+        xs.push(points[i].x);
+        ys.push(points[i].y);
     }
 
-    return function(points) {
+    const control1Xs = getSplineFirstControls(xs);
+    const control1Ys = getSplineFirstControls(ys);
 
-        if (!points || (Array.isArray(points) && points.length < 2)) {
-            throw new Error('At least 2 points are required');
+    const curves = [];
+    for (let i = 0; i < count; i++) {
+        const last = (i === count - 1);
+        let control2X, control2Y;
+        if (count === 1) {
+            // a single curve has no curvature at its start either: a straight line
+            control2X = 2 * control1Xs[0] - xs[0];
+            control2Y = 2 * control1Ys[0] - ys[0];
+        } else if (last) {
+            // no curvature at the end of the spline
+            control2X = (xs[count] + control1Xs[i]) / 2;
+            control2Y = (ys[count] + control1Ys[i]) / 2;
+        } else {
+            // the same tangent on both sides of the point the curves share
+            control2X = 2 * xs[i + 1] - control1Xs[i + 1];
+            control2Y = 2 * ys[i + 1] - control1Ys[i + 1];
         }
+        curves.push(fastCurve(
+            xs[i], ys[i],
+            control1Xs[i], control1Ys[i],
+            control2X, control2Y,
+            xs[i + 1], ys[i + 1]
+        ));
+    }
 
-        var controlPoints = getCurveControlPoints(points);
+    return curves;
+};
 
-        var curves = [];
-        var n = controlPoints[0].length;
-        for (var i = 0; i < n; i++) {
+// Returns the first control point of every curve of a natural cubic spline
+// through the `knots`, for one coordinate (`x` or `y`).
+// With `K` the knots and `P` the first control points of the `n` curves,
+// the conditions on the spline give a system of `n` equations:
+//     2 P[0] + P[1] = K[0] + 2 K[1]
+//     P[i-1] + 4 P[i] + P[i+1] = 4 K[i] + 2 K[i+1]    (0 < i < n-1)
+//     2 P[n-2] + 7 P[n-1] = 8 K[n-1] + K[n]
+// Its matrix is tridiagonal, so it is solved in two passes (Thomas algorithm).
+function getSplineFirstControls(knots) {
 
-            var controlPoint1 = new Point(controlPoints[0][i].x, controlPoints[0][i].y);
-            var controlPoint2 = new Point(controlPoints[1][i].x, controlPoints[1][i].y);
+    const n = knots.length - 1;
+    if (n === 1) {
+        // a straight line: the control point is a third of the way
+        return [(2 * knots[0] + knots[1]) / 3];
+    }
 
-            curves.push(new Curve(points[i], controlPoint1, controlPoint2, points[i + 1]));
-        }
+    const controls = new Array(n);
+    // what the elimination leaves above the diagonal of each row
+    const uppers = new Array(n);
 
-        return curves;
-    };
-})();
+    // forward elimination
+    let diagonal = 2;
+    controls[0] = (knots[0] + 2 * knots[1]) / diagonal;
+    uppers[0] = 1 / diagonal;
+    for (let i = 1; i < n; i++) {
+        const last = (i === n - 1);
+        // the coefficients of the equation `i`: `lower P[i-1] + main P[i] + P[i+1] = value`
+        const lower = last ? 2 : 1;
+        const main = last ? 7 : 4;
+        const value = last
+            ? 8 * knots[i] + knots[i + 1]
+            : 4 * knots[i] + 2 * knots[i + 1];
+        diagonal = main - lower * uppers[i - 1];
+        controls[i] = (value - lower * controls[i - 1]) / diagonal;
+        uppers[i] = 1 / diagonal;
+    }
+
+    // back substitution
+    for (let i = n - 2; i >= 0; i--) {
+        controls[i] -= uppers[i] * controls[i + 1];
+    }
+
+    return controls;
+}
 
 Curve.prototype = {
 
@@ -171,30 +273,27 @@ Curve.prototype = {
     // Returns a bbox that tightly envelops the curve.
     bbox: function() {
 
-        var start = this.start;
-        var controlPoint1 = this.controlPoint1;
-        var controlPoint2 = this.controlPoint2;
-        var end = this.end;
+        const { start, controlPoint1, controlPoint2, end } = this;
 
-        var x0 = start.x;
-        var y0 = start.y;
-        var x1 = controlPoint1.x;
-        var y1 = controlPoint1.y;
-        var x2 = controlPoint2.x;
-        var y2 = controlPoint2.y;
-        var x3 = end.x;
-        var y3 = end.y;
+        const x0 = start.x;
+        const y0 = start.y;
+        const x1 = controlPoint1.x;
+        const y1 = controlPoint1.y;
+        const x2 = controlPoint2.x;
+        const y2 = controlPoint2.y;
+        const x3 = end.x;
+        const y3 = end.y;
 
-        var points = new Array(); // local extremes
-        var tvalues = new Array(); // t values of local extremes
-        var bounds = [new Array(), new Array()];
+        let left = min(x0, x3);
+        let top = min(y0, y3);
+        let right = max(x0, x3);
+        let bottom = max(y0, y3);
 
-        var a, b, c, t;
-        var t1, t2;
-        var b2ac, sqrtb2ac;
+        // the local extremes: the roots of the derivative of the curve, for `x` and then for `y`
+        for (let i = 0; i < 2; i++) {
 
-        for (var i = 0; i < 2; ++i) {
-
+            // The derivative is `a * t^2 + b * t + c`.
+            let a, b, c;
             if (i === 0) {
                 b = 6 * x0 - 12 * x1 + 6 * x2;
                 a = -3 * x0 + 9 * x1 - 9 * x2 + 3 * x3;
@@ -206,68 +305,42 @@ Curve.prototype = {
                 c = 3 * y1 - 3 * y0;
             }
 
+            let t1 = NaN;
+            let t2 = NaN;
             if (abs(a) < 1e-12) { // Numerical robustness
                 if (abs(b) < 1e-12) { // Numerical robustness
+                    // The derivative is constant: no extreme.
                     continue;
                 }
 
-                t = -c / b;
-                if ((0 < t) && (t < 1)) tvalues.push(t);
+                // The derivative is linear: one extreme.
+                t1 = -c / b;
 
-                continue;
+            } else {
+                const b2ac = b * b - 4 * c * a;
+                // The derivative has no root: no extreme.
+                if (b2ac < 0) continue;
+
+                // Up to two extremes.
+                const sqrtb2ac = sqrt(b2ac);
+                t1 = (-b + sqrtb2ac) / (2 * a);
+                t2 = (-b - sqrtb2ac) / (2 * a);
             }
 
-            b2ac = b * b - 4 * c * a;
-            sqrtb2ac = sqrt(b2ac);
+            for (let j = 0; j < 2; j++) {
+                const t = (j === 0) ? t1 : t2;
+                // Only the extremes between the start and the end of the curve count.
+                if (!((0 < t) && (t < 1))) continue;
 
-            if (b2ac < 0) continue;
-
-            t1 = (-b + sqrtb2ac) / (2 * a);
-            if ((0 < t1) && (t1 < 1)) tvalues.push(t1);
-
-            t2 = (-b - sqrtb2ac) / (2 * a);
-            if ((0 < t2) && (t2 < 1)) tvalues.push(t2);
+                const mt = 1 - t;
+                const x = (mt * mt * mt * x0) + (3 * mt * mt * t * x1) + (3 * mt * t * t * x2) + (t * t * t * x3);
+                const y = (mt * mt * mt * y0) + (3 * mt * mt * t * y1) + (3 * mt * t * t * y2) + (t * t * t * y3);
+                left = min(left, x);
+                top = min(top, y);
+                right = max(right, x);
+                bottom = max(bottom, y);
+            }
         }
-
-        var j = tvalues.length;
-        var jlen = j;
-        var mt;
-        var x, y;
-
-        while (j--) {
-            t = tvalues[j];
-            mt = 1 - t;
-
-            x = (mt * mt * mt * x0) + (3 * mt * mt * t * x1) + (3 * mt * t * t * x2) + (t * t * t * x3);
-            bounds[0][j] = x;
-
-            y = (mt * mt * mt * y0) + (3 * mt * mt * t * y1) + (3 * mt * t * t * y2) + (t * t * t * y3);
-            bounds[1][j] = y;
-
-            points[j] = { X: x, Y: y };
-        }
-
-        tvalues[jlen] = 0;
-        tvalues[jlen + 1] = 1;
-
-        points[jlen] = { X: x0, Y: y0 };
-        points[jlen + 1] = { X: x3, Y: y3 };
-
-        bounds[0][jlen] = x0;
-        bounds[1][jlen] = y0;
-
-        bounds[0][jlen + 1] = x3;
-        bounds[1][jlen + 1] = y3;
-
-        tvalues.length = jlen + 2;
-        bounds[0].length = jlen + 2;
-        bounds[1].length = jlen + 2;
-        points.length = jlen + 2;
-
-        var left = min.apply(null, bounds[0]);
-        var top = min.apply(null, bounds[1]);
-        var right = max.apply(null, bounds[0]);
-        var bottom = max.apply(null, bounds[1]);
 
         return new Rect(left, top, (right - left), (bottom - top));
     },
@@ -471,18 +544,23 @@ Curve.prototype = {
             ];
         }
 
-        var dividerPoints = this.getSkeletonPoints(t);
-
-        var startControl1 = dividerPoints.startControlPoint1;
-        var startControl2 = dividerPoints.startControlPoint2;
-        var divider = dividerPoints.divider;
-        var dividerControl1 = dividerPoints.dividerControlPoint1;
-        var dividerControl2 = dividerPoints.dividerControlPoint2;
+        const coordinates = getSkeletonCoordinates(this, t);
+        const { dividerX, dividerY } = coordinates;
 
         // return array with two new curves
         return [
-            new Curve(start, startControl1, startControl2, divider),
-            new Curve(divider, dividerControl1, dividerControl2, end)
+            fastCurve(
+                start.x, start.y,
+                coordinates.startControlPoint1X, coordinates.startControlPoint1Y,
+                coordinates.startControlPoint2X, coordinates.startControlPoint2Y,
+                dividerX, dividerY
+            ),
+            fastCurve(
+                dividerX, dividerY,
+                coordinates.dividerControlPoint1X, coordinates.dividerControlPoint1Y,
+                coordinates.dividerControlPoint2X, coordinates.dividerControlPoint2Y,
+                end.x, end.y
+            )
         ];
     },
 
@@ -535,24 +613,15 @@ Curve.prototype = {
             };
         }
 
-        var midpoint1 = (new Line(start, control1)).pointAt(t);
-        var midpoint2 = (new Line(control1, control2)).pointAt(t);
-        var midpoint3 = (new Line(control2, end)).pointAt(t);
+        const coordinates = getSkeletonCoordinates(this, t);
 
-        var subControl1 = (new Line(midpoint1, midpoint2)).pointAt(t);
-        var subControl2 = (new Line(midpoint2, midpoint3)).pointAt(t);
-
-        var divider = (new Line(subControl1, subControl2)).pointAt(t);
-
-        var output = {
-            startControlPoint1: midpoint1,
-            startControlPoint2: subControl1,
-            divider: divider,
-            dividerControlPoint1: subControl2,
-            dividerControlPoint2: midpoint3
+        return {
+            startControlPoint1: new Point(coordinates.startControlPoint1X, coordinates.startControlPoint1Y),
+            startControlPoint2: new Point(coordinates.startControlPoint2X, coordinates.startControlPoint2Y),
+            divider: new Point(coordinates.dividerX, coordinates.dividerY),
+            dividerControlPoint1: new Point(coordinates.dividerControlPoint1X, coordinates.dividerControlPoint1Y),
+            dividerControlPoint2: new Point(coordinates.dividerControlPoint2X, coordinates.dividerControlPoint2Y)
         };
-
-        return output;
     },
 
     // Returns a list of curves whose flattened length is better than `opt.precision`.
@@ -606,41 +675,42 @@ Curve.prototype = {
         // recursively divide curve at `t = 0.5`
         // until we reach `minIterations`
         // and until the difference between observed length at subsequent iterations is lower than `precision`
-        var iteration = 0;
+        // @perf The subdivisions are kept as numbers (8 coordinates per curve: start, control points, end)
+        // and the curves are created only for the last iteration. Dividing `Curve` objects with `divide()`
+        // gives the same result, but creates and throws away hundreds of curves, lines and points.
+        let coords = new Float64Array([start.x, start.y, control1.x, control1.y, control2.x, control2.y, end.x, end.y]);
+        let iteration = 0;
         while (true) {
             iteration += 1;
 
-            // divide all subdivisions
-            var newSubdivisions = [];
-            var numSubdivisions = subdivisions.length;
-            for (var i = 0; i < numSubdivisions; i++) {
+            // divide all subdivisions, measure new length
+            const newCoords = divideCurves(coords);
+            const length = measureCurves(newCoords);
 
-                var currentSubdivision = subdivisions[i];
-                var divided = currentSubdivision.divide(0.5); // dividing at t = 0.5 (not at middle length!)
-                newSubdivisions.push(divided[0], divided[1]);
-            }
-
-            // measure new length
-            var length = 0;
-            var numNewSubdivisions = newSubdivisions.length;
-            for (var j = 0; j < numNewSubdivisions; j++) {
-
-                var currentNewSubdivision = newSubdivisions[j];
-                length += currentNewSubdivision.endpointDistance();
+            // the length can not be measured (a coordinate is not a finite number, or is too large):
+            // it would never settle, so there is no point in dividing any further
+            if (!Number.isFinite(length)) {
+                return createCurves(newCoords);
             }
 
             // check if we have reached minimum number of iterations
             if (iteration >= minIterations) {
 
                 // check if we have reached required observed precision
-                var observedPrecisionRatio = ((length !== 0) ? ((length - previousLength) / length) : 0);
-                if (observedPrecisionRatio < precisionRatio) {
-                    return newSubdivisions;
+                // (written so that a ratio that is not a number ends the loop too)
+                const observedPrecisionRatio = ((length !== 0) ? ((length - previousLength) / length) : 0);
+                if (!(observedPrecisionRatio >= precisionRatio)) {
+                    return createCurves(newCoords);
                 }
             }
 
+            // a precision that can not be reached must not divide forever
+            if (iteration >= MAX_SUBDIVISION_ITERATIONS) {
+                return createCurves(newCoords);
+            }
+
             // otherwise, set up for next iteration
-            subdivisions = newSubdivisions;
+            coords = newCoords;
             previousLength = length;
         }
     },
@@ -734,7 +804,9 @@ Curve.prototype = {
         if (t <= 0) return this.start.clone();
         if (t >= 1) return this.end.clone();
 
-        return this.getSkeletonPoints(t).divider;
+        const { dividerX, dividerY } = getSkeletonCoordinates(this, t);
+
+        return new Point(dividerX, dividerY);
     },
 
     // Default precision
@@ -789,17 +861,37 @@ Curve.prototype = {
         if (t < 0) t = 0;
         else if (t > 1) t = 1;
 
-        var skeletonPoints = this.getSkeletonPoints(t);
+        // the tangent goes through `startControlPoint2` and `dividerControlPoint1` of the skeleton points
+        const { start, controlPoint1, controlPoint2, end } = this;
+        let x1, y1, x2, y2, dividerX, dividerY;
+        if (t <= 0) {
+            // At the start of the curve the tangent goes through `start` and `controlPoint1`.
+            x1 = dividerX = start.x;
+            y1 = dividerY = start.y;
+            x2 = controlPoint1.x;
+            y2 = controlPoint1.y;
 
-        var p1 = skeletonPoints.startControlPoint2;
-        var p2 = skeletonPoints.dividerControlPoint1;
+        } else if (t >= 1) {
+            // At the end of the curve the tangent goes through `controlPoint2` and `end`.
+            x1 = controlPoint2.x;
+            y1 = controlPoint2.y;
+            x2 = dividerX = end.x;
+            y2 = dividerY = end.y;
 
-        var tangentStart = skeletonPoints.divider;
+        } else {
+            const coordinates = getSkeletonCoordinates(this, t);
+            x1 = coordinates.startControlPoint2X;
+            y1 = coordinates.startControlPoint2Y;
+            x2 = coordinates.dividerControlPoint1X;
+            y2 = coordinates.dividerControlPoint1Y;
+            dividerX = coordinates.dividerX;
+            dividerY = coordinates.dividerY;
+        }
 
-        var tangentLine = new Line(p1, p2);
-        tangentLine.translate(tangentStart.x - p1.x, tangentStart.y - p1.y); // move so that tangent line starts at the point requested
-
-        return tangentLine;
+        // move so that tangent line starts at the point requested
+        const tx = dividerX - x1;
+        const ty = dividerY - y1;
+        return fastLine(x1 + tx, y1 + ty, x2 + tx, y2 + ty);
     },
 
     // Returns `t` at requested `ratio` with precision better than requested `opt.precision`; optionally using `opt.subdivisions` provided.
@@ -855,7 +947,7 @@ Curve.prototype = {
         for (var i = 0; i < n; i++) {
             var index = (fromStart ? i : (n - 1 - i));
 
-            var currentSubdivision = subdivisions[i];
+            var currentSubdivision = subdivisions[index];
             var d = currentSubdivision.endpointDistance(); // length of current subdivision
 
             if (length <= (l + d)) {
@@ -957,6 +1049,16 @@ Curve.prototype = {
     toString: function() {
 
         return this.start + ' ' + this.controlPoint1 + ' ' + this.controlPoint2 + ' ' + this.end;
+    },
+
+    transform: function(matrix) {
+
+        const plainMatrix = toPlainMatrix(matrix);
+        transformPoint(this.start, plainMatrix);
+        transformPoint(this.controlPoint1, plainMatrix);
+        transformPoint(this.controlPoint2, plainMatrix);
+        transformPoint(this.end, plainMatrix);
+        return this;
     },
 
     translate: function(tx, ty) {

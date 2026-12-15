@@ -14,6 +14,7 @@ import {
     transformNode, replaceTransformNode,
 } from './transform.mjs';
 import { getCommonAncestor } from './traverse.mjs';
+import { transformPoint, transformLine, transformPolyline, transformRect } from './geometry.mjs';
 
 const V = (function() {
 
@@ -32,7 +33,6 @@ const V = (function() {
     var atan2 = math.atan2;
     var sqrt = math.sqrt;
     var min = math.min;
-    var max = math.max;
     var cos = math.cos;
     var sin = math.sin;
 
@@ -1151,9 +1151,12 @@ const V = (function() {
             case 'ELLIPSE':
                 cx = parseFloat(this.attr('cx')) || 0;
                 cy = parseFloat(this.attr('cy')) || 0;
-                rx = parseFloat(this.attr('rx')) || 0;
-                ry = parseFloat(this.attr('ry')) || 0;
-                return new g.Ellipse({ x: cx, y: cy }, rx, ry);
+                rx = parseFloat(this.attr('rx'));
+                ry = parseFloat(this.attr('ry'));
+                // A missing radius is the same as the other one (`auto` in SVG 2).
+                if (Number.isNaN(rx)) rx = ry;
+                if (Number.isNaN(ry)) ry = rx;
+                return new g.Ellipse({ x: cx, y: cy }, rx || 0, ry || 0);
 
             case 'POLYLINE':
                 points = V.getPointsFromSvgNode(this);
@@ -1757,55 +1760,13 @@ const V = (function() {
         return p;
     };
 
-    V.transformRect = function(r, matrix) {
+    V.transformRect = transformRect;
 
-        var p = internalSVGDocument.createSVGPoint();
+    V.transformPoint = transformPoint;
 
-        p.x = r.x;
-        p.y = r.y;
-        var corner1 = p.matrixTransform(matrix);
+    V.transformLine = transformLine;
 
-        p.x = r.x + r.width;
-        p.y = r.y;
-        var corner2 = p.matrixTransform(matrix);
-
-        p.x = r.x + r.width;
-        p.y = r.y + r.height;
-        var corner3 = p.matrixTransform(matrix);
-
-        p.x = r.x;
-        p.y = r.y + r.height;
-        var corner4 = p.matrixTransform(matrix);
-
-        var minX = min(corner1.x, corner2.x, corner3.x, corner4.x);
-        var maxX = max(corner1.x, corner2.x, corner3.x, corner4.x);
-        var minY = min(corner1.y, corner2.y, corner3.y, corner4.y);
-        var maxY = max(corner1.y, corner2.y, corner3.y, corner4.y);
-
-        return new g.Rect(minX, minY, maxX - minX, maxY - minY);
-    };
-
-    V.transformPoint = function(p, matrix) {
-
-        return new g.Point(V.createSVGPoint(p.x, p.y).matrixTransform(matrix));
-    };
-
-    V.transformLine = function(l, matrix) {
-
-        return new g.Line(
-            V.transformPoint(l.start, matrix),
-            V.transformPoint(l.end, matrix)
-        );
-    };
-
-    V.transformPolyline = function(p, matrix) {
-
-        var inPoints = (p instanceof g.Polyline) ? p.points : p;
-        if (!V.isArray(inPoints)) inPoints = [];
-        var outPoints = [];
-        for (var i = 0, n = inPoints.length; i < n; i++) outPoints[i] = V.transformPoint(inPoints[i], matrix);
-        return new g.Polyline(outPoints);
-    };
+    V.transformPolyline = transformPolyline;
 
     // Convert a style represented as string (e.g. `'fill="blue"; stroke="red"'`) to
     // an object (`{ fill: 'blue', stroke: 'red' }`).
@@ -2071,46 +2032,16 @@ const V = (function() {
         return points;
     };
 
-    V.KAPPA = 0.551784;
+    V.KAPPA = g.KAPPA;
 
     V.convertCircleToPathData = function(circle) {
 
-        circle = V(circle);
-        var cx = parseFloat(circle.attr('cx')) || 0;
-        var cy = parseFloat(circle.attr('cy')) || 0;
-        var r = parseFloat(circle.attr('r'));
-        var cd = r * V.KAPPA; // Control distance.
-
-        var d = [
-            'M', cx, cy - r,    // Move to the first point.
-            'C', cx + cd, cy - r, cx + r, cy - cd, cx + r, cy, // I. Quadrant.
-            'C', cx + r, cy + cd, cx + cd, cy + r, cx, cy + r, // II. Quadrant.
-            'C', cx - cd, cy + r, cx - r, cy + cd, cx - r, cy, // III. Quadrant.
-            'C', cx - r, cy - cd, cx - cd, cy - r, cx, cy - r, // IV. Quadrant.
-            'Z'
-        ].join(' ');
-        return d;
+        return new g.Path(V(circle).toGeometryShape()).serialize();
     };
 
     V.convertEllipseToPathData = function(ellipse) {
 
-        ellipse = V(ellipse);
-        var cx = parseFloat(ellipse.attr('cx')) || 0;
-        var cy = parseFloat(ellipse.attr('cy')) || 0;
-        var rx = parseFloat(ellipse.attr('rx'));
-        var ry = parseFloat(ellipse.attr('ry')) || rx;
-        var cdx = rx * V.KAPPA; // Control distance x.
-        var cdy = ry * V.KAPPA; // Control distance y.
-
-        var d = [
-            'M', cx, cy - ry,    // Move to the first point.
-            'C', cx + cdx, cy - ry, cx + rx, cy - cdy, cx + rx, cy, // I. Quadrant.
-            'C', cx + rx, cy + cdy, cx + cdx, cy + ry, cx, cy + ry, // II. Quadrant.
-            'C', cx - cdx, cy + ry, cx - rx, cy + cdy, cx - rx, cy, // III. Quadrant.
-            'C', cx - rx, cy - cdy, cx - cdx, cy - ry, cx, cy - ry, // IV. Quadrant.
-            'Z'
-        ].join(' ');
-        return d;
+        return new g.Path(V(ellipse).toGeometryShape()).serialize();
     };
 
     V.convertRectToPathData = function(rect) {
