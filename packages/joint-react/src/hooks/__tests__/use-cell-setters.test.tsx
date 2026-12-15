@@ -10,6 +10,7 @@ import {
   useUpdateCells,
 } from '../use-cell-setters';
 import { useGraphStore } from '../use-graph-store';
+import { useGraphTransaction } from '../use-graph-transaction';
 import { ELEMENT_MODEL_TYPE, ElementModel } from '../../mvc/element-model';
 import { LINK_MODEL_TYPE, LinkModel } from '../../mvc/link-model';
 import type {
@@ -772,5 +773,92 @@ describe('setter metadata forwarding', () => {
     const captured = captureOpt(result.current.store.graph, 'remove');
     act(() => result.current.updateCells(filterOutCellB, { tag: 'meta' }));
     expect(captured.opt?.tag).toBe('meta');
+  });
+});
+
+// Regression for clientIO/joint#3639: the setters must read the live cell, not
+// the store record, which lags behind the graph inside a transaction and while
+// a synchronous `change:*` listener runs.
+const shiftPositionX = (previous: AnyCellRecord): CellRecord => {
+  const element = previous as ElementRecord;
+  return {
+    ...element,
+    position: { x: (element.position?.x ?? 0) + 5, y: element.position?.y ?? 0 },
+  } as CellRecord;
+};
+
+const setDataLabel = (previous: AnyCellRecord): CellRecord =>
+  ({ ...previous, data: { label: 'moved' } }) as CellRecord;
+
+const renderWithTransaction = () =>
+  renderHook(
+    () => ({
+      setCell: useSetCell(),
+      setCellData: useSetCellData(),
+      transaction: useGraphTransaction(),
+      store: useGraphStore(),
+    }),
+    { wrapper }
+  );
+
+describe('setters read the live cell, not the lagging store record', () => {
+  it('setCell updaters inside one transaction each see the previous write', async () => {
+    const { result } = renderWithTransaction();
+    await waitFor(() => expect(result.current).toBeDefined());
+    act(() => {
+      result.current.transaction(() => {
+        result.current.setCell('a', shiftPositionX);
+        result.current.setCell('a', shiftPositionX);
+      });
+    });
+    expect(result.current.store.graph.getCell('a')?.get('position')).toEqual({ x: 10, y: 0 });
+  });
+
+  it('setCell direct form inside a transaction keeps an earlier write to another field', async () => {
+    const { result } = renderWithTransaction();
+    await waitFor(() => expect(result.current).toBeDefined());
+    act(() => {
+      result.current.transaction(() => {
+        result.current.setCell('a', shiftPositionX);
+        result.current.setCell({
+          id: 'a',
+          type: ELEMENT_MODEL_TYPE,
+          data: { label: 'x' },
+        } as CellRecord);
+      });
+    });
+    const cell = result.current.store.graph.getCell('a');
+    expect(cell?.get('position')).toEqual({ x: 5, y: 0 });
+    expect(cell?.get('data')).toEqual({ label: 'x' });
+  });
+
+  it('setCellData updaters inside one transaction each see the previous write', async () => {
+    const { result } = renderWithTransaction();
+    await waitFor(() => expect(result.current).toBeDefined());
+    act(() => {
+      result.current.transaction(() => {
+        result.current.setCellData('a', { count: 1 });
+        result.current.setCellData('a', incrementDataCount);
+        result.current.setCellData('a', incrementDataCount);
+      });
+    });
+    expect(result.current.store.graph.getCell('a')?.get('data')).toEqual({ count: 3 });
+  });
+
+  it('setCell from a synchronous change listener does not write the old position back', async () => {
+    const { result } = renderWithTransaction();
+    await waitFor(() => expect(result.current).toBeDefined());
+    const { graph } = result.current.store;
+    const listener = new mvc.Listener();
+    listener.listenTo(graph, 'change:position', (cell: dia.Cell) => {
+      if (cell.id === 'a') result.current.setCell('a', setDataLabel);
+    });
+    act(() => {
+      graph.getCell('a')?.set('position', { x: 40, y: 30 });
+    });
+    listener.stopListening();
+    const cell = graph.getCell('a');
+    expect(cell?.get('position')).toEqual({ x: 40, y: 30 });
+    expect(cell?.get('data')).toEqual({ label: 'moved' });
   });
 });
