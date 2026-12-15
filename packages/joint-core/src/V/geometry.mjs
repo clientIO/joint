@@ -96,10 +96,11 @@ export function transformRect(r, matrix) {
     const corner4X = fround(a * x1 + c * y2 + e);
     const corner4Y = fround(b * x1 + d * y2 + f);
 
-    const minX = min(corner1X, corner2X, corner3X, corner4X);
-    const maxX = max(corner1X, corner2X, corner3X, corner4X);
-    const minY = min(corner1Y, corner2Y, corner3Y, corner4Y);
-    const maxY = max(corner1Y, corner2Y, corner3Y, corner4Y);
+    // the bounding box of the corners
+    const left = min(min(corner1X, corner2X), min(corner3X, corner4X));
+    const top = min(min(corner1Y, corner2Y), min(corner3Y, corner4Y));
+    const right = max(max(corner1X, corner2X), max(corner3X, corner4X));
+    const bottom = max(max(corner1Y, corner2Y), max(corner3Y, corner4Y));
 
-    return new Rect(minX, minY, maxX - minX, maxY - minY);
+    return new Rect(left, top, right - left, bottom - top);
 }

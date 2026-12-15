@@ -3,7 +3,6 @@ import { Rect } from './rect.mjs';
 import { Line } from './line.mjs';
 import { Polyline } from './polyline.mjs';
 import { types } from './types.mjs';
-import { ensurePoint } from './point.ensure.mjs';
 import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
 
 const {
@@ -171,147 +170,101 @@ export const Curve = function(p1, p2, p3, p4) {
     this.end = new Point(p4);
 };
 
-// Curve passing through points.
-// Ported from C# implementation by Oleg V. Polikarpotchkin and Peter Lee (http://www.codeproject.com/KB/graphics/BezierSpline.aspx).
+// Returns the curves of a smooth spline passing through the points.
+// The curves join with the same tangent and curvature, and the spline has
+// no curvature at its start and end (a natural cubic spline).
 // @param {array} points Array of points through which the smooth line will go.
 // @return {array} curves.
-Curve.throughPoints = (function() {
+Curve.throughPoints = function(points) {
 
-    // Get open-ended Bezier Spline Control Points.
-    // @param knots Input Knot Bezier spline points (At least two points!).
-    // @param firstControlPoints Output First Control points. Array of knots.length - 1 length.
-    // @param secondControlPoints Output Second Control points. Array of knots.length - 1 length.
-    function getCurveControlPoints(knots) {
-
-        var firstControlPoints = [];
-        var secondControlPoints = [];
-        var n = knots.length - 1;
-        var i;
-
-        // Special case: Bezier curve should be a straight line.
-        if (n == 1) {
-            // 3P1 = 2P0 + P3
-            firstControlPoints[0] = new Point(
-                (2 * knots[0].x + knots[1].x) / 3,
-                (2 * knots[0].y + knots[1].y) / 3
-            );
-
-            // P2 = 2P1 – P0
-            secondControlPoints[0] = new Point(
-                2 * firstControlPoints[0].x - knots[0].x,
-                2 * firstControlPoints[0].y - knots[0].y
-            );
-
-            return [firstControlPoints, secondControlPoints];
-        }
-
-        // Calculate first Bezier control points.
-        // Right hand side vector.
-        var rhs = [];
-
-        // Set right hand side X values.
-        for (i = 1; i < n - 1; i++) {
-            rhs[i] = 4 * knots[i].x + 2 * knots[i + 1].x;
-        }
-
-        rhs[0] = knots[0].x + 2 * knots[1].x;
-        rhs[n - 1] = (8 * knots[n - 1].x + knots[n].x) / 2.0;
-
-        // Get first control points X-values.
-        var x = getFirstControlPoints(rhs);
-
-        // Set right hand side Y values.
-        for (i = 1; i < n - 1; ++i) {
-            rhs[i] = 4 * knots[i].y + 2 * knots[i + 1].y;
-        }
-
-        rhs[0] = knots[0].y + 2 * knots[1].y;
-        rhs[n - 1] = (8 * knots[n - 1].y + knots[n].y) / 2.0;
-
-        // Get first control points Y-values.
-        var y = getFirstControlPoints(rhs);
-
-        // Fill output arrays.
-        for (i = 0; i < n; i++) {
-            // First control point.
-            firstControlPoints.push(new Point(x[i], y[i]));
-
-            // Second control point.
-            if (i < n - 1) {
-                secondControlPoints.push(new Point(
-                    2 * knots [i + 1].x - x[i + 1],
-                    2 * knots[i + 1].y - y[i + 1]
-                ));
-
-            } else {
-                secondControlPoints.push(new Point(
-                    (knots[n].x + x[n - 1]) / 2,
-                    (knots[n].y + y[n - 1]) / 2
-                ));
-            }
-        }
-
-        return [firstControlPoints, secondControlPoints];
+    if (!points || (Array.isArray(points) && points.length < 2)) {
+        throw new Error('At least 2 points are required');
     }
 
-    // Solves a tridiagonal system for one of coordinates (x or y) of first Bezier control points.
-    // @param rhs Right hand side vector.
-    // @return Solution vector.
-    function getFirstControlPoints(rhs) {
-
-        var n = rhs.length;
-        // `x` is a solution vector.
-        var x = [];
-        var tmp = [];
-        var b = 2.0;
-
-        x[0] = rhs[0] / b;
-
-        // Decomposition and forward substitution.
-        for (var i = 1; i < n; i++) {
-            tmp[i] = 1 / b;
-            b = (i < n - 1 ? 4.0 : 3.5) - tmp[i];
-            x[i] = (rhs[i] - x[i - 1]) / b;
-        }
-
-        for (i = 1; i < n; i++) {
-            // Backsubstitution.
-            x[n - i - 1] -= tmp[n - i] * x[n - i];
-        }
-
-        return x;
+    // The spline consists of `count` curves between `count + 1` points.
+    const count = points.length - 1;
+    const xs = [];
+    const ys = [];
+    for (let i = 0; i <= count; i++) {
+        xs.push(points[i].x);
+        ys.push(points[i].y);
     }
 
-    return function(points) {
+    const control1Xs = getSplineFirstControls(xs);
+    const control1Ys = getSplineFirstControls(ys);
 
-        if (!points || (Array.isArray(points) && points.length < 2)) {
-            throw new Error('At least 2 points are required');
+    const curves = [];
+    for (let i = 0; i < count; i++) {
+        const last = (i === count - 1);
+        let control2X, control2Y;
+        if (count === 1) {
+            // a single curve has no curvature at its start either: a straight line
+            control2X = 2 * control1Xs[0] - xs[0];
+            control2Y = 2 * control1Ys[0] - ys[0];
+        } else if (last) {
+            // no curvature at the end of the spline
+            control2X = (xs[count] + control1Xs[i]) / 2;
+            control2Y = (ys[count] + control1Ys[i]) / 2;
+        } else {
+            // the same tangent on both sides of the point the curves share
+            control2X = 2 * xs[i + 1] - control1Xs[i + 1];
+            control2Y = 2 * ys[i + 1] - control1Ys[i + 1];
         }
+        curves.push(fastCurve(
+            xs[i], ys[i],
+            control1Xs[i], control1Ys[i],
+            control2X, control2Y,
+            xs[i + 1], ys[i + 1]
+        ));
+    }
 
-        const [firstControlPoints, secondControlPoints] = getCurveControlPoints(points);
+    return curves;
+};
 
-        const curves = [];
-        const n = firstControlPoints.length;
-        let start = ensurePoint(points[0]);
-        for (let i = 0; i < n; i++) {
+// Returns the first control point of every curve of a natural cubic spline
+// through the `knots`, for one coordinate (`x` or `y`).
+// With `K` the knots and `P` the first control points of the `n` curves,
+// the conditions on the spline give a system of `n` equations:
+//     2 P[0] + P[1] = K[0] + 2 K[1]
+//     P[i-1] + 4 P[i] + P[i+1] = 4 K[i] + 2 K[i+1]    (0 < i < n-1)
+//     2 P[n-2] + 7 P[n-1] = 8 K[n-1] + K[n]
+// Its matrix is tridiagonal, so it is solved in two passes (Thomas algorithm).
+function getSplineFirstControls(knots) {
 
-            const end = ensurePoint(points[i + 1]);
-            const controlPoint1 = firstControlPoints[i];
-            const controlPoint2 = secondControlPoints[i];
+    const n = knots.length - 1;
+    if (n === 1) {
+        // a straight line: the control point is a third of the way
+        return [(2 * knots[0] + knots[1]) / 3];
+    }
 
-            curves.push(fastCurve(
-                start.x, start.y,
-                controlPoint1.x, controlPoint1.y,
-                controlPoint2.x, controlPoint2.y,
-                end.x, end.y
-            ));
+    const controls = new Array(n);
+    // what the elimination leaves above the diagonal of each row
+    const uppers = new Array(n);
 
-            start = end;
-        }
+    // forward elimination
+    let diagonal = 2;
+    controls[0] = (knots[0] + 2 * knots[1]) / diagonal;
+    uppers[0] = 1 / diagonal;
+    for (let i = 1; i < n; i++) {
+        const last = (i === n - 1);
+        // the coefficients of the equation `i`: `lower P[i-1] + main P[i] + P[i+1] = value`
+        const lower = last ? 2 : 1;
+        const main = last ? 7 : 4;
+        const value = last
+            ? 8 * knots[i] + knots[i + 1]
+            : 4 * knots[i] + 2 * knots[i + 1];
+        diagonal = main - lower * uppers[i - 1];
+        controls[i] = (value - lower * controls[i - 1]) / diagonal;
+        uppers[i] = 1 / diagonal;
+    }
 
-        return curves;
-    };
-})();
+    // back substitution
+    for (let i = n - 2; i >= 0; i--) {
+        controls[i] -= uppers[i] * controls[i + 1];
+    }
+
+    return controls;
+}
 
 Curve.prototype = {
 

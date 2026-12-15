@@ -261,6 +261,9 @@ export const Vertices = ToolView.extend({
     },
     onPathPointerDown: function(evt) {
         if (this.guard(evt)) return;
+        const { validate } = this.options.vertexAdding;
+        // Leave the press to the paper (e.g. `link:pointerdown`)
+        if (typeof validate === 'function' && !validate.call(this, { event: evt, view: this.relatedView, tool: this })) return;
         evt.stopPropagation();
         evt.preventDefault();
         var normalizedEvent = util.normalizeEvent(evt);

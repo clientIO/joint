@@ -199,7 +199,7 @@ Path.createSegment = function(type) {
         args.push(arguments[i]);
     }
 
-    return applyToNew(segmentConstructor, args);
+    return new segmentConstructor(...args);
 };
 
 Path.prototype = {
@@ -1414,35 +1414,6 @@ Object.defineProperty(Path.prototype, 'end', {
 });
 
 
-// Local helper function.
-// Use an array of arguments to call a constructor (function called with `new`).
-// Adapted from https://stackoverflow.com/a/8843181/2263595
-// It is not necessary to use this function if the arguments can be passed separately (i.e. if the number of arguments is limited).
-// - If that is the case, use `new constructor(arg1, arg2)`, for example.
-// It is not necessary to use this function if the function that needs an array of arguments is not supposed to be used as a constructor.
-// - If that is the case, use `f.apply(thisArg, [arg1, arg2...])`, for example.
-function applyToNew(constructor, argsArray) {
-    // The `new` keyword can only be applied to functions that take a limited number of arguments.
-    // - We can fake that with .bind().
-    // - It calls a function (`constructor`, here) with the arguments that were provided to it - effectively transforming an unlimited number of arguments into limited.
-    // - So `new (constructor.bind(thisArg, arg1, arg2...))`
-    // - `thisArg` can be anything (e.g. null) because `new` keyword resets context to the constructor object.
-    // We need to pass in a variable number of arguments to the bind() call.
-    // - We can use .apply().
-    // - So `new (constructor.bind.apply(constructor, [thisArg, arg1, arg2...]))`
-    // - `thisArg` can still be anything because `new` overwrites it.
-    // Finally, to make sure that constructor.bind overwriting is not a problem, we switch to `Function.prototype.bind`.
-    // - So, the final version is `new (Function.prototype.bind.apply(constructor, [thisArg, arg1, arg2...]))`
-
-    // The function expects `argsArray[0]` to be `thisArg`.
-    // - This means that whatever is sent as the first element will be ignored.
-    // - The constructor will only see arguments starting from argsArray[1].
-    // - So, a new dummy element is inserted at the start of the array.
-    argsArray.unshift(null);
-
-    return new (Function.prototype.bind.apply(constructor, argsArray));
-}
-
 // Path segment interface:
 var segmentPrototype = {
 
@@ -1685,7 +1656,7 @@ var Lineto = function() {
     }
 
     if (!(this instanceof Lineto)) { // switching context of `this` to Lineto when called without `new`
-        return applyToNew(Lineto, args);
+        return new Lineto(...args);
     }
 
     if (n === 0) {
@@ -1717,7 +1688,7 @@ var Lineto = function() {
             for (i = 0; i < n; i += 2) { // coords come in groups of two
 
                 segmentCoords = args.slice(i, i + 2); // will send one coord if args.length not divisible by 2
-                outputArray.push(applyToNew(Lineto, segmentCoords));
+                outputArray.push(new Lineto(...segmentCoords));
             }
             return outputArray;
         }
@@ -1835,7 +1806,7 @@ var Curveto = function() {
     }
 
     if (!(this instanceof Curveto)) { // switching context of `this` to Curveto when called without `new`
-        return applyToNew(Curveto, args);
+        return new Curveto(...args);
     }
 
     if (n === 0) {
@@ -1871,7 +1842,7 @@ var Curveto = function() {
             for (i = 0; i < n; i += 6) { // coords come in groups of six
 
                 segmentCoords = args.slice(i, i + 6); // will send fewer than six coords if args.length not divisible by 6
-                outputArray.push(applyToNew(Curveto, segmentCoords));
+                outputArray.push(new Curveto(...segmentCoords));
             }
             return outputArray;
         }
@@ -1892,7 +1863,7 @@ var Curveto = function() {
             for (i = 0; i < n; i += 3) { // points come in groups of three
 
                 segmentPoints = args.slice(i, i + 3); // will send fewer than three points if args.length is not divisible by 3
-                outputArray.push(applyToNew(Curveto, segmentPoints));
+                outputArray.push(new Curveto(...segmentPoints));
             }
             return outputArray;
         }
@@ -2015,7 +1986,7 @@ var Moveto = function() {
     }
 
     if (!(this instanceof Moveto)) { // switching context of `this` to Moveto when called without `new`
-        return applyToNew(Moveto, args);
+        return new Moveto(...args);
     }
 
     if (n === 0) {
@@ -2056,8 +2027,8 @@ var Moveto = function() {
             for (i = 0; i < n; i += 2) { // coords come in groups of two
 
                 segmentCoords = args.slice(i, i + 2); // will send one coord if args.length not divisible by 2
-                if (i === 0) outputArray.push(applyToNew(Moveto, segmentCoords));
-                else outputArray.push(applyToNew(Lineto, segmentCoords));
+                if (i === 0) outputArray.push(new Moveto(...segmentCoords));
+                else outputArray.push(new Lineto(...segmentCoords));
             }
             return outputArray;
         }
@@ -2261,7 +2232,7 @@ var Closepath = function() {
     }
 
     if (!(this instanceof Closepath)) { // switching context of `this` to Closepath when called without `new`
-        return applyToNew(Closepath, args);
+        return new Closepath(...args);
     }
 
     if (n > 0) {
