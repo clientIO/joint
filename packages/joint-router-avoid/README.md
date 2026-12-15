@@ -68,7 +68,6 @@ interface InitAvoidOptions {
     idealNudgingDistance?: number; // Default: 5 - spacing used to nudge apart overlapping connector segments
     // libavoid routing options, applied to the whole graph (see "Links attached to ports" below)
     nudgeOrthogonalSegmentsConnectedToShapes?: boolean; // Default: true - nudge apart the final segments of links, moving their ends off their ports along the element's side
-    nudgeSharedPathsWithCommonEndPoint?: boolean;       // Default: true - nudge apart links sharing an end along the path they share
     nudgeOrthogonalTouchingColinearSegments?: boolean;  // Default: false - nudge apart collinear segments that only touch at their ends
     worker?: boolean | WorkerOptions; // Default: false - run libavoid inside a Web Worker instead of the main thread; pass an object to configure the Worker
     libavoidFilePath?: string;     // Forwarded to loadAvoidRouter()
@@ -98,8 +97,7 @@ By default, libavoid nudges apart links that share a port, and moves their ends 
 
 ```ts
 initAvoidRouter(graph, {
-    nudgeOrthogonalSegmentsConnectedToShapes: false, // keep every link end on its port
-    nudgeSharedPathsWithCommonEndPoint: false        // links sharing a port leave it as one line and branch where their routes diverge
+    nudgeOrthogonalSegmentsConnectedToShapes: false // keep every link end on its port
 });
 ```
 

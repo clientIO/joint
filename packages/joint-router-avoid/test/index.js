@@ -1169,15 +1169,6 @@ QUnit.module('nudging options', () => {
         assert.equal(Math.round(links[2].vertices()[0].y), 250);
     });
 
-    QUnit.test('nudgeSharedPathsWithCommonEndPoint: false keeps every link end on its port', async assert => {
-        const links = await routePortFan({ nudgeSharedPathsWithCommonEndPoint: false });
-
-        assert.ok(areAllEndsOnPorts(links));
-        // The turning links leave the port along the middle link's line.
-        assert.equal(Math.round(links[0].vertices()[0].y), 250);
-        assert.equal(Math.round(links[2].vertices()[0].y), 250);
-    });
-
     QUnit.test('nudgeOrthogonalTouchingColinearSegments: true moves apart the turns of links sharing a port', async assert => {
         const [defaultTop, , defaultBottom] = await routePortFan({ nudgeOrthogonalSegmentsConnectedToShapes: false });
         assert.equal(defaultTop.vertices()[0].x, defaultBottom.vertices()[0].x);

@@ -13,8 +13,6 @@ export interface ProviderOptions {
     idealNudgingDistance?: number;
     /** libavoid's `nudgeOrthogonalSegmentsConnectedToShapes` routing option. Defaults to `true`. */
     nudgeOrthogonalSegmentsConnectedToShapes?: boolean;
-    /** libavoid's `nudgeSharedPathsWithCommonEndPoint` routing option. Defaults to `true`. */
-    nudgeSharedPathsWithCommonEndPoint?: boolean;
     /** libavoid's `nudgeOrthogonalTouchingColinearSegments` routing option. Defaults to `false`. */
     nudgeOrthogonalTouchingColinearSegments?: boolean;
 }

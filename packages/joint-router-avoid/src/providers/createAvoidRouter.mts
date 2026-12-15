@@ -14,7 +14,6 @@ export function createAvoidRouter(Avoid: AvoidInstance, options: ProviderOptions
         shapeBufferDistance = 10,
         idealNudgingDistance = 5,
         nudgeOrthogonalSegmentsConnectedToShapes = true,
-        nudgeSharedPathsWithCommonEndPoint = true,
         nudgeOrthogonalTouchingColinearSegments = false
     } = options;
     const { RouterFlag, RoutingParameter, RoutingOption } = Avoid;
@@ -37,8 +36,10 @@ export function createAvoidRouter(Avoid: AvoidInstance, options: ProviderOptions
     router.setRoutingOption(RoutingOption.performUnifyingNudgingPreprocessingStep, true);
 
     // Controls whether connectors sharing an end point are nudged apart
-    // along the path they share, rather than running as one line.
-    router.setRoutingOption(RoutingOption.nudgeSharedPathsWithCommonEndPoint, nudgeSharedPathsWithCommonEndPoint);
+    // along the path they share, rather than running as one line. Not
+    // configurable: with `false`, libavoid-js 0.5 aborts the WASM module
+    // on some graphs.
+    router.setRoutingOption(RoutingOption.nudgeSharedPathsWithCommonEndPoint, true);
 
     // Controls whether the final segments of connectors attached to shapes
     // may be nudged apart, moving the connector ends off their pins.

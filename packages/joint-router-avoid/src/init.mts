@@ -11,7 +11,6 @@ const defaultShapeBufferDistance = 10;
 const defaultIdealNudgingDistance = 5;
 const defaultUpdateDebounceTime = 100;
 const defaultNudgeOrthogonalSegmentsConnectedToShapes = true;
-const defaultNudgeSharedPathsWithCommonEndPoint = true;
 const defaultNudgeOrthogonalTouchingColinearSegments = false;
 
 /**
@@ -94,14 +93,6 @@ export interface InitAvoidOptions {
      */
     nudgeOrthogonalSegmentsConnectedToShapes?: boolean;
     /**
-     * Whether links sharing an end are nudged apart along the path they
-     * share. Set to `false` to have them leave the shared end as one line
-     * that branches where their routes diverge. Applies to the whole graph.
-     * libavoid's `nudgeSharedPathsWithCommonEndPoint` routing option.
-     * Defaults to `true`.
-     */
-    nudgeSharedPathsWithCommonEndPoint?: boolean;
-    /**
      * Whether collinear link segments that only touch at their ends are
      * nudged apart. Applies to the whole graph. libavoid's
      * `nudgeOrthogonalTouchingColinearSegments` routing option. Defaults to
@@ -149,7 +140,6 @@ export async function initAvoidRouter(graph: dia.Graph, options: InitAvoidOption
         shapeBufferDistance,
         idealNudgingDistance,
         nudgeOrthogonalSegmentsConnectedToShapes: options.nudgeOrthogonalSegmentsConnectedToShapes ?? defaultNudgeOrthogonalSegmentsConnectedToShapes,
-        nudgeSharedPathsWithCommonEndPoint: options.nudgeSharedPathsWithCommonEndPoint ?? defaultNudgeSharedPathsWithCommonEndPoint,
         nudgeOrthogonalTouchingColinearSegments: options.nudgeOrthogonalTouchingColinearSegments ?? defaultNudgeOrthogonalTouchingColinearSegments
     };
 
