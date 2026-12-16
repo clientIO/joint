@@ -222,6 +222,9 @@ const WHEEL_CELL_MAP = {
 } as const;
 
 const MAGNET_MAP = {
+  onElementMagnetPointerDown: 'element:magnet:pointerdown',
+  onElementMagnetPointerMove: 'element:magnet:pointermove',
+  onElementMagnetPointerUp: 'element:magnet:pointerup',
   onElementMagnetPointerClick: 'element:magnet:pointerclick',
   onElementMagnetPointerDblClick: 'element:magnet:pointerdblclick',
   onElementMagnetContextMenu: 'element:magnet:contextmenu',
@@ -380,6 +383,9 @@ export interface PaperEventHandlers {
   readonly onElementMouseWheel?: (params: WheelElementEventParams) => void;
   readonly onLinkMouseWheel?: (params: WheelLinkEventParams) => void;
   // magnet
+  readonly onElementMagnetPointerDown?: (params: MagnetEventParams) => void;
+  readonly onElementMagnetPointerMove?: (params: MagnetEventParams) => void;
+  readonly onElementMagnetPointerUp?: (params: MagnetEventParams) => void;
   readonly onElementMagnetPointerClick?: (params: MagnetEventParams) => void;
   readonly onElementMagnetPointerDblClick?: (params: MagnetEventParams) => void;
   readonly onElementMagnetContextMenu?: (params: MagnetEventParams) => void;
