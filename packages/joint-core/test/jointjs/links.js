@@ -641,6 +641,90 @@ QUnit.module('links', function(hooks) {
             assert.ok(label1Bbox.x > label2Bbox.x, 'second label is positioned before the first one after changing the first one position');
         });
 
+        QUnit.module('built-in default label selectors', function(hooks) {
+
+            hooks.beforeEach(function() {
+                this.addLinkWithLabel = (labelAttrs) => {
+                    const link = new joint.shapes.standard.Link({
+                        source: { x: 100, y: 100 },
+                        target: { x: 400, y: 100 },
+                        labels: [{ attrs: labelAttrs }]
+                    });
+                    this.graph.addCell(link);
+                    const linkView = link.findView(this.paper);
+                    return {
+                        textNode: linkView.findLabelNode(0, 'label'),
+                        rectNode: linkView.findLabelNode(0, 'background')
+                    };
+                };
+            });
+
+            QUnit.test('`label` and `background` select the same nodes as `text` and `rect`', function(assert) {
+                const link = new joint.shapes.standard.Link({
+                    source: { x: 100, y: 100 },
+                    target: { x: 400, y: 100 },
+                    labels: [{}]
+                });
+                this.graph.addCell(link);
+                const linkView = link.findView(this.paper);
+                const [textNode] = linkView.findLabelNodes(0, 'text');
+                const [rectNode] = linkView.findLabelNodes(0, 'rect');
+                assert.ok(textNode instanceof SVGTextElement);
+                assert.ok(rectNode instanceof SVGRectElement);
+                assert.equal(linkView.findLabelNode(0, 'label'), textNode);
+                assert.equal(linkView.findLabelNode(0, 'background'), rectNode);
+            });
+
+            QUnit.test('`label` and `text` both set the text, `background` and `rect` both set the background', function(assert) {
+                let nodes = this.addLinkWithLabel({ label: { text: 'unique' }, background: { fill: 'red' }});
+                assert.equal(nodes.textNode.textContent, 'unique');
+                assert.equal(nodes.rectNode.getAttribute('fill'), 'red');
+
+                nodes = this.addLinkWithLabel({ text: { text: 'group' }, rect: { fill: 'blue' }});
+                assert.equal(nodes.textNode.textContent, 'group');
+                assert.equal(nodes.rectNode.getAttribute('fill'), 'blue');
+            });
+
+            QUnit.test('`label` wins over `text`, `background` wins over `rect`', function(assert) {
+                const { textNode, rectNode } = this.addLinkWithLabel({
+                    text: { text: 'group', fill: 'blue' },
+                    label: { text: 'unique', fill: 'red' },
+                    rect: { fill: 'blue' },
+                    background: { fill: 'red' }
+                });
+                assert.equal(textNode.textContent, 'unique');
+                assert.equal(textNode.getAttribute('fill'), 'red');
+                assert.equal(rectNode.getAttribute('fill'), 'red');
+            });
+
+            QUnit.test('the built-in default attributes apply with `label` and `background`', function(assert) {
+                const { textNode, rectNode } = this.addLinkWithLabel({
+                    label: { text: 'unique', fill: 'red' },
+                    background: { stroke: 'green' }
+                });
+                // overridden by `label`
+                assert.equal(textNode.getAttribute('fill'), 'red');
+                // the built-in defaults of `text` and `rect`
+                assert.equal(textNode.getAttribute('font-size'), '14');
+                assert.equal(textNode.getAttribute('text-anchor'), 'middle');
+                assert.equal(rectNode.getAttribute('fill'), '#ffffff');
+                assert.equal(rectNode.getAttribute('stroke'), 'green');
+                // the background is sized by the text (`ref`)
+                assert.ok(Number(rectNode.getAttribute('width')) > 0);
+            });
+
+            QUnit.test('`text` and `rect` are merged with the built-in default attributes', function(assert) {
+                const { textNode, rectNode } = this.addLinkWithLabel({
+                    text: { text: 'group', fill: 'red' },
+                    rect: { stroke: 'green' }
+                });
+                assert.equal(textNode.getAttribute('fill'), 'red');
+                assert.equal(textNode.getAttribute('font-size'), '14');
+                assert.equal(rectNode.getAttribute('fill'), '#ffffff');
+                assert.equal(rectNode.getAttribute('stroke'), 'green');
+            });
+        });
+
         QUnit.module('label properties', function(assert) {
 
             QUnit.test('label.size - ref', function(assert) {
