@@ -65,6 +65,8 @@ export function graphProjection<
   const removed = trackChanges ? new Set<CellId>() : undefined;
   /** Whether the graph is followed: only then are changes reported. */
   let isConnected = false;
+  /** Whether the records were synced once: the first sync is the starting point, not a change. */
+  let hasConnected = false;
 
   /**
    * Drop a record and report it removed to the incremental delta. A cell with
@@ -203,7 +205,7 @@ export function graphProjection<
   /**
    * Makes the records match the graph: writes every cell the graph holds and
    * drops the records of cells it no longer holds. Used when the graph was not
-   * followed: on creation, and on connect, for what changed while disconnected.
+   * followed: on connect, for what the graph holds or changed while disconnected.
    * While connected, the difference is reported to `onIncrementalCellsChange`
    * as one change set.
    */
@@ -235,13 +237,21 @@ export function graphProjection<
     cells: asReadonlyContainer(cells),
     syncFromGraph,
     /**
-     * Starts following the graph, after syncing what changed while nothing listened.
+     * Starts following the graph, after syncing what changed while nothing
+     * listened. The first connect reports nothing: what the graph holds then is
+     * the starting point.
      * @returns Stops following the graph.
      */
     connect() {
       const stopListening = graphChangesController.connect();
-      isConnected = true;
-      syncFromGraph();
+      if (hasConnected) {
+        isConnected = true;
+        syncFromGraph();
+      } else {
+        hasConnected = true;
+        syncFromGraph();
+        isConnected = true;
+      }
       return () => {
         isConnected = false;
         stopListening();

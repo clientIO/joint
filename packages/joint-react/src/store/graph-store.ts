@@ -129,10 +129,6 @@ export class GraphStore<
       autoSizeOrigin,
       paperStores: this.paperStores,
     });
-
-    // Read what an external graph holds. The initial cells are written on the
-    // first connect, from an effect: a render React discards builds nothing.
-    this.graphProjection.syncFromGraph();
   }
 
   /** Replaces the graph's cells with `initialCells`. */
@@ -154,9 +150,10 @@ export class GraphStore<
   public connect = (): (() => void) => {
     if (!this.isSeeded) {
       // Before anything listens: the seed is the starting point, not a change.
+      // Written from the first connect, not the constructor, so a render React
+      // discards builds nothing; the projection reads the graph on connect.
       this.isSeeded = true;
       this.seedInitialCells();
-      this.graphProjection.syncFromGraph();
     }
     const disconnectProjection = this.graphProjection.connect();
     const disconnectMeasurement = this.measurement.connect();
