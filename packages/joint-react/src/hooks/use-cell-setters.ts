@@ -13,6 +13,7 @@ import type {
 } from '../types/cell.types';
 import { type ArrayUpdate } from '../store/state-container';
 import { cellInputToRecord, cellInputToModel } from '../utils/normalize-cell-input';
+import { toCellRecord } from '../state/data-mapping/cell-record-merge';
 import { warnMissingSetterCell } from '../utils/dev-warnings';
 
 /** True for `null` / `undefined` cell ids passed to a setter. */
@@ -26,7 +27,7 @@ function isMissingId(id: CellId | null | undefined): id is null | undefined {
  * @template Element - element record shape
  * @template Link - link record shape
  * @param diaCell - the live cell to write to
- * @param previous - the current record read from the store
+ * @param previous - the current record, read from the live cell
  * @param next - the incoming partial/whole record
  * @param graph - graph used to map the merged record to cell attributes
  */
@@ -48,8 +49,8 @@ function writeMergedCell<Element extends ElementJSONInit, Link extends LinkJSONI
 
 /**
  * Updater function form for {@link SetCell}. Receives the current cell record
- * (read from the cells container) and returns the next record. Invoked
- * exactly once with the real previous value.
+ * and returns the next record. Invoked exactly once with the real previous
+ * value, including the edits made earlier in the same transaction.
  * @template Element - element record shape
  * @template Link - link record shape
  * @group Types
@@ -91,8 +92,7 @@ export function useSetCell<
   Element extends ElementJSONInit = ElementJSONInit,
   Link extends LinkJSONInit = LinkJSONInit,
 >(): SetCell<Element, Link> {
-  const store = useGraphStore<Element, Link>();
-  const { graph } = store;
+  const { graph } = useGraphStore<Element, Link>();
   const setCell = useCallback(
     (
       argument1: CellInput<Element, Link> | CellId | null | undefined,
@@ -104,12 +104,14 @@ export function useSetCell<
       // missing cell warns and no-ops.
       if (typeof argument2 === 'function') {
         const id = argument1 as CellId | null | undefined;
-        const previous = isMissingId(id) ? undefined : store.graphProjection.cells.get(id);
         const diaCell = isMissingId(id) ? undefined : graph.getCell(id);
-        if (!previous || !diaCell) {
+        if (!diaCell) {
           warnMissingSetterCell('setCell', id);
           return;
         }
+        // Read the live cell: the store record lags behind the graph inside a
+        // transaction and while a synchronous `change:*` listener runs.
+        const previous = toCellRecord<Element, Link>(diaCell);
         writeMergedCell(diaCell, previous, argument2(previous), graph, argument3);
         return;
       }
@@ -123,15 +125,14 @@ export function useSetCell<
         warnMissingSetterCell('setCell', next.id);
         return;
       }
-      const previous = store.graphProjection.cells.get(next.id);
       const diaCell = graph.getCell(next.id);
-      if (!previous || !diaCell) {
+      if (!diaCell) {
         graph.addCell(mapCellToAttributes(next, graph), metadata);
         return;
       }
-      writeMergedCell(diaCell, previous, next, graph, metadata);
+      writeMergedCell(diaCell, toCellRecord<Element, Link>(diaCell), next, graph, metadata);
     },
-    [graph, store]
+    [graph]
   );
   return setCell as SetCell<Element, Link>;
 }
@@ -182,25 +183,24 @@ export interface SetCellData<Data = Record<string, unknown>> {
  * @internal
  */
 export function useSetCellData<Data = Record<string, unknown>>(): SetCellData<Data> {
-  const store = useGraphStore();
-  const { graph } = store;
+  const { graph } = useGraphStore();
   return useCallback<SetCellData<Data>>(
     (id?: CellId | null, dataOrUpdater?: unknown, metadata?: Record<string, unknown>) => {
       if (isMissingId(id) || dataOrUpdater === undefined) {
         warnMissingSetterCell('setCellData', id);
         return;
       }
-      const previous = store.graphProjection.cells.get(id);
       const diaCell = graph.getCell(id);
-      if (!previous || !diaCell) {
+      if (!diaCell) {
         warnMissingSetterCell('setCellData', id);
         return;
       }
+      // The live `data`, not the store record's: see `useSetCell`.
       const nextData =
-        typeof dataOrUpdater === 'function' ? dataOrUpdater(previous.data) : dataOrUpdater;
+        typeof dataOrUpdater === 'function' ? dataOrUpdater(diaCell.get('data')) : dataOrUpdater;
       diaCell.set('data', nextData, metadata);
     },
-    [graph, store]
+    [graph]
   );
 }
 
