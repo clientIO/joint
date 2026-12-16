@@ -1,4 +1,5 @@
 type AssertExtends<A,B> = A extends B ? true : never;
+type AssertTyped<A,B> = 0 extends (1 & A) ? never : AssertExtends<A,B>;
 
 import * as joint from '../../';
 
@@ -206,6 +207,13 @@ paper.on('link:pointerclick', function(linkView, evt) {
 
 paper.on('element:pointerdblclick', function(elementView) {
     elementView.model.addPort({});
+});
+
+paper.on('element:magnet:pointerdown', function(elementView, evt, magnetNode, x, y) {
+    // Typed by `dia.Paper.EventMap`, not the untyped `any` fallback for unknown event names.
+    const isMagnetNode: AssertTyped<typeof magnetNode, SVGElement> = true;
+    const isElementView: AssertTyped<typeof elementView, joint.dia.ElementView> = true;
+    const isX: AssertTyped<typeof x, number> = true;
 });
 
 paper.on('custom', () => {
