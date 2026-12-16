@@ -54,7 +54,8 @@ module.exports = function(grunt) {
             'chrome-bin',
             'karma:geometry',
             'karma:vectorizer',
-            'karma:joint'
+            'karma:joint',
+            'karma:jointImmutable'
         ],
         'test:bundles': [
             'qunit:joint',

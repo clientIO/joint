@@ -49,6 +49,12 @@ export class CellCollection extends Collection {
         if (!options.dry && !model.graph) {
             model.graph = this.layer.graph;
         }
+
+        // A cell follows the graph it is added to. It stays immutable after it is
+        // removed from an immutable graph, so the records read earlier never change.
+        if (!options.dry && model.graph) {
+            model._setImmutable(Boolean(model.graph._immutable));
+        }
     }
 
     // Override to remove graph reference
