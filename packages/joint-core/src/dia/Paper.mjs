@@ -1803,8 +1803,8 @@ export const Paper = View.extend({
             const mountCount = checkStats.mounted;
             let processed = data.processed;
             const total = updates.count;
-            if (stats.updated > 0) {
-                // Some updates have been just processed
+            if (stats.updated > 0 || stats.unmounted > 0) {
+                // Some updates have been just processed (including the updates that unmounted views)
                 processed += stats.updated + stats.unmounted;
                 stats.processed = processed;
                 data.priority = Math.min(stats.priority, data.priority);
