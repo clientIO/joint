@@ -4,6 +4,7 @@ import type { Connector, Shape } from './Provider.mjs';
 import { Provider, type ProviderOptions } from './Provider.mjs';
 import type { Avoid as AvoidInstance, Router as AvoidRouter, ConnRef, ShapeRef } from 'libavoid-js';
 import { AvoidLib } from 'libavoid-js';
+import { createAvoidRouter } from './createAvoidRouter.mjs';
 
 /**
  * A {@link Provider} that runs the avoid WASM router directly on the main
@@ -41,11 +42,7 @@ export class MainThreadProvider extends Provider {
      */
     override async init(options: ProviderOptions): Promise<void> {
         this.avoidInstance = AvoidLib.getInstance();
-        this.avoidRouter = this.createAvoidRouter(
-            this.avoidInstance,
-            options.shapeBufferDistance ?? 10,
-            options.idealNudgingDistance ?? 5
-        );
+        this.avoidRouter = createAvoidRouter(this.avoidInstance, options);
     }
 
     /**
@@ -276,40 +273,6 @@ export class MainThreadProvider extends Provider {
 
         this.processTransaction();
         return Promise.resolve();
-    }
-
-    /**
-     * Creates and configures a new avoid `Router` instance.
-     *
-     * @param Avoid - The `Avoid` WASM module instance.
-     * @param shapeBufferDistance - Spacing distance added to the sides of each shape when determining obstacle sizes for routing.
-     * @param idealNudgingDistance - Spacing distance used for nudging apart overlapping corners and line segments of connectors.
-     * @returns The configured avoid router.
-     */
-    protected createAvoidRouter(Avoid: AvoidInstance, shapeBufferDistance: number, idealNudgingDistance: number): AvoidRouter {
-        const { RouterFlag, RoutingParameter, RoutingOption } = Avoid;
-        const router = new Avoid.Router(RouterFlag.OrthogonalRouting);
-
-        // This parameter defines the spacing distance used for nudging apart
-        // overlapping corners and line segments of connectors.
-        router.setRoutingParameter(RoutingParameter.idealNudgingDistance, idealNudgingDistance);
-
-        // This parameter defines the spacing distance added to the sides of
-        // each shape when determining obstacle sizes for routing.
-        router.setRoutingParameter(RoutingParameter.shapeBufferDistance, shapeBufferDistance);
-
-        // Controls whether collinear line segments touching just at their
-        // ends will be nudged apart. Not suitable for links connected to ports.
-        router.setRoutingOption(RoutingOption.nudgeOrthogonalTouchingColinearSegments, false);
-
-        // Controls whether the router performs a preprocessing step before
-        // orthogonal nudging that generally results in better nudging quality.
-        router.setRoutingOption(RoutingOption.performUnifyingNudgingPreprocessingStep, true);
-
-        router.setRoutingOption(RoutingOption.nudgeSharedPathsWithCommonEndPoint, true);
-        router.setRoutingOption(RoutingOption.nudgeOrthogonalSegmentsConnectedToShapes, true);
-
-        return router;
     }
 
     /**
