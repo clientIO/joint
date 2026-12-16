@@ -1,16 +1,13 @@
-import {
-  useLayoutEffect,
-  useMemo,
-  type ComponentType,
-  type CSSProperties,
-} from 'react';
+import { useLayoutEffect, useMemo, type ComponentType, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import typedMemo from '../../../utils/typed-react';
 import { useGraphStore } from '../../../hooks/use-graph-store';
 import { useCells } from '../../../hooks/use-cells';
 import { usePaper } from '../../../hooks/use-paper';
 import { useCellId } from '../../../hooks/use-cell-id';
-import type { ElementRecord } from '../../../types/cell.types';
+import type { CellRecord, Computed, ElementRecord } from '../../../types/cell.types';
+
+const selectCellData = (cell: Computed<CellRecord> | undefined) => cell?.data;
 
 /**
  * Props for element item portal components.
@@ -44,7 +41,7 @@ function SVGElementItemComponent(props: ElementItemProps) {
   // can mount before the record lands in the store, and briefly after removal).
   // `data`'s reference is stable across position/size/angle changes, so React
   // skips the re-render unless `data` itself changed.
-  const data = useCells(id, (cell) => cell?.data);
+  const data = useCells(id, selectCellData);
   const graphStore = useGraphStore();
   const { paper } = usePaper();
   useLayoutEffect(() => {
@@ -90,7 +87,7 @@ function HTMLElementItemComponent(props: ElementItemProps) {
   const id = useCellId();
   // Subscribe to the whole element record (missing-tolerant — the portal can
   // mount before the record lands in the store, and briefly after removal).
-  const element = useCells<ElementRecord>(id, (cell) => cell);
+  const element = useCells<ElementRecord>(id);
 
   const x = element?.position?.x ?? 0;
   const y = element?.position?.y ?? 0;
@@ -140,7 +137,7 @@ export const HTMLElementItem = typedMemo(HTMLElementItemComponent);
  */
 export function ElementHitArea() {
   const id = useCellId();
-  const element = useCells<ElementRecord>(id, (cell) => cell);
+  const element = useCells<ElementRecord>(id);
   const width = element?.size?.width ?? 0;
   const height = element?.size?.height ?? 0;
   return <rect width={width} height={height} fill="transparent" />;
