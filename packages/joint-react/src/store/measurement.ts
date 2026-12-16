@@ -31,10 +31,6 @@ const OBSERVER_OPTIONS: ResizeObserverOptions = { box: 'border-box' };
 /** Tolerance that absorbs sub-pixel rendering jitter (notably on Safari). */
 const EPSILON = 0.5;
 
-/** A measured layout: `width`/`height` are required, `x`/`y` may be omitted. */
-type MeasuredLayout = Pick<ElementLayout, 'width' | 'height'> &
-  Partial<Pick<ElementLayout, 'x' | 'y'>>;
-
 /**
  * The element's measurement, passed to a {@link TransformElementLayout} callback.
  * Carries the element's current `x`, `y`, and `angle` together with the freshly
@@ -68,7 +64,12 @@ export interface TransformElementLayoutParams extends Required<ElementLayout> {
  * @see {@link TransformElementLayoutParams}
  * @group Types
  */
-export type TransformElementLayout = (params: TransformElementLayoutParams) => MeasuredLayout;
+export type TransformElementLayout = (
+  params: TransformElementLayoutParams
+) => Pick<ElementLayout, 'width' | 'height'> & Partial<Pick<ElementLayout, 'x' | 'y'>>;
+
+/** A measured layout: `width`/`height` are required, `x`/`y` may be omitted. */
+type MeasuredLayout = ReturnType<TransformElementLayout>;
 
 /** A DOM node whose size drives the size of the element `id`. */
 interface MeasuredNode {
