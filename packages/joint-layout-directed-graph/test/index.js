@@ -110,6 +110,25 @@ QUnit.module('DirectedGraph', function(hooks) {
 
             assert.equal(typeof DirectedGraph.toGraphLib, 'function');
         });
+
+        QUnit.test('should skip links that end at a point and keep the cells after them', function(assert) {
+
+            const graph = new joint.dia.Graph({}, { cellNamespace: joint.shapes });
+            const el1 = new joint.shapes.standard.Rectangle({ id: '1' });
+            const el2 = new joint.shapes.standard.Rectangle({ id: '2' });
+            const el3 = new joint.shapes.standard.Rectangle({ id: '3' });
+            const pointLink = new joint.shapes.standard.Link({ id: 'point-link', source: { id: '1' }, target: { x: 100, y: 100 }});
+            const link = new joint.shapes.standard.Link({ id: 'link', source: { id: '2' }, target: { id: '3' }});
+
+            // The link that ends at a point comes before `el3` and `link`.
+            graph.addCells([el1, el2, pointLink, el3, link]);
+
+            const glGraph = DirectedGraph.toGraphLib(graph, { directed: true, multigraph: true });
+
+            assert.deepEqual(glGraph.nodes().sort(), ['1', '2', '3']);
+            assert.equal(glGraph.edgeCount(), 1);
+            assert.ok(glGraph.hasEdge('2', '3'));
+        });
     });
 
     QUnit.module('layout(graphOrCells[, opt])', function(hooks) {
