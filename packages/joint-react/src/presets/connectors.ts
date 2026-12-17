@@ -1,5 +1,4 @@
-import type { connectors as connectorTypes } from '@joint/core';
-import { connectors as connectorFns } from '@joint/core';
+import { connectors } from '@joint/core';
 
 /**
  * Curve connector with outwards tangent direction.
@@ -9,8 +8,8 @@ import { connectors as connectorFns } from '@joint/core';
  * @param _args
  * @param linkView
  */
-export const outwardsCurveConnector: connectorTypes.Connector = (sourcePoint, targetPoint, routePoints, _args, linkView) =>
-  connectorFns.curve(sourcePoint, targetPoint, routePoints, {
-    sourceDirection: connectorFns.curve.TangentDirections.OUTWARDS,
-    targetDirection: connectorFns.curve.TangentDirections.OUTWARDS,
+export const outwardsCurveConnector: connectors.Connector = (sourcePoint, targetPoint, routePoints, _args, linkView) =>
+  connectors.curve(sourcePoint, targetPoint, routePoints, {
+    sourceDirection: connectors.curve.TangentDirections.OUTWARDS,
+    targetDirection: connectors.curve.TangentDirections.OUTWARDS,
   }, linkView);
