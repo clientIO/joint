@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import type { dia } from '@joint/core';
 import { useGraphStore } from './use-graph-store';
-import { mapCellToAttributes } from '../state/data-mapping';
+import { mapCellToAttributes } from '../state/data-mapping/cell-mapper';
 import type {
   ElementJSONInit,
   LinkJSONInit,

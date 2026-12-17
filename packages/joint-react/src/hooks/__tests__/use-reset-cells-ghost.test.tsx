@@ -1,6 +1,6 @@
 /* eslint-disable react-perf/jsx-no-new-function-as-prop */
 import { render, renderHook, act, waitFor, fireEvent } from '@testing-library/react';
-import { GraphProvider } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
 import { graphProviderWrapper } from '../../utils/test-wrappers';
 import { useGraph } from '../use-graph';
 import { useCells } from '../use-cells';

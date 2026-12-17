@@ -4,7 +4,7 @@ import { GraphProvider } from '../../components/graph/graph-provider';
 import { Paper } from '../../components/paper/paper';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import type { CellId, CellRecord } from '../../types/cell.types';
-import type { GraphStore } from '../../store';
+import type { GraphStore } from '../../store/graph-store';
 import { useGraphStore } from '../use-graph-store';
 import { useGraphTransaction, type Transaction } from '../use-graph-transaction';
 import { useOnElementsMeasured } from '../use-on-elements-measured';

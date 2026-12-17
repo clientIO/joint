@@ -1,6 +1,6 @@
 import { usePaperStore, useResolvePaperId } from './use-paper';
-import type { PaperStore } from '../store';
-import type { PaperTarget } from '../types';
+import type { PaperStore } from '../store/paper-store';
+import type { PaperTarget } from '../types/paper.types';
 import { isPaperTarget } from '../utils/resolve-paper-target';
 import { addPaperEventListeners, type PaperEventMap } from '../presets/paper-events';
 import { useOnEvents } from './use-on-events';

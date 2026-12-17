@@ -4,7 +4,8 @@
 import { dia } from '@joint/core';
 import { useEffect, useRef } from 'react';
 import { renderHook, render, waitFor } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { useCreatePortalPaper } from '../use-create-portal-paper';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../mvc/link-model';

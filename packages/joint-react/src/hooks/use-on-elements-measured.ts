@@ -1,7 +1,7 @@
 import { useLayoutEffect } from 'react';
 import type { dia } from '@joint/core';
 import { usePaperStore, useResolvePaperId } from './use-paper';
-import type { PaperTarget } from '../types';
+import type { PaperTarget } from '../types/paper.types';
 import { useGraphStore } from './use-graph-store';
 import { useLatestRef } from './use-latest-ref';
 import { rethrowLater } from '../utils/scheduler';

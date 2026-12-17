@@ -1,7 +1,8 @@
 import { useCallback } from 'react';
 import { render, waitFor } from '@testing-library/react';
 import { g, type dia } from '@joint/core';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { usePaper } from '../../hooks/use-paper';
 import type { PaperView } from '../../mvc/paper';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';

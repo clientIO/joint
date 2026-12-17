@@ -2,7 +2,8 @@
 import { render, renderHook, waitFor } from '@testing-library/react';
 import { useRef } from 'react';
 import type { dia } from '@joint/core';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import {
   graphProviderWrapper,
   paperRenderElementWrapper,

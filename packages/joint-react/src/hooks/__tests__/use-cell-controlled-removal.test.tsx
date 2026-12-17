@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { act, render, waitFor } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { useCell } from '../use-cell';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import type { CellRecord, Computed, ElementRecord } from '../../types/cell.types';

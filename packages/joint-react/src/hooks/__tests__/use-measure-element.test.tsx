@@ -18,7 +18,8 @@ class CatchErrorBoundary extends Component<
 }
 import { act, render, waitFor } from '@testing-library/react';
 import type { dia } from '@joint/core';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { CellIdContext } from '../../context';
 import { useMeasureElement } from '../use-measure-element';
 import { useGraphStore } from '../use-graph-store';

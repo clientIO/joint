@@ -5,12 +5,8 @@ import { ELEMENT_MODEL_TYPE, ElementModel } from '../../mvc/element-model';
 import { LinkModel, LINK_MODEL_TYPE } from '../../mvc/link-model';
 import type { ElementRecord, LinkRecord } from '../../types/cell.types';
 import type { ElementPort } from '../../presets/element-ports';
-import {
-  mapElementToAttributes,
-  mapLinkToAttributes,
-  mapAttributesToElement,
-  mapAttributesToLink,
-} from '../data-mapping';
+import { mapElementToAttributes, mapAttributesToElement } from '../data-mapping/element-mapper';
+import { mapLinkToAttributes, mapAttributesToLink } from '../data-mapping/link-mapper';
 
 const DEFAULT_CELL_NAMESPACE = { ...shapes, element: ElementModel, link: LinkModel };
 

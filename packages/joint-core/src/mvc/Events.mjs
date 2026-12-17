@@ -1,7 +1,4 @@
-import {
-    isEmpty,
-    uniqueId 
-} from '../util/util.mjs';
+import { isEmpty, uniqueId } from '../util/utilHelpers.mjs';
 
 // Events
 // ---------------

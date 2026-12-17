@@ -1,6 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 import { dia } from '@joint/core';
-import { GraphProvider, Paper } from '../..';
+import { GraphProvider } from '../graph-provider';
+import { Paper } from '../../paper/paper';
 import { useCell } from '../../../hooks/use-cell';
 import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';
 import { DEFAULT_CELL_NAMESPACE } from '../../../store/graph-store';

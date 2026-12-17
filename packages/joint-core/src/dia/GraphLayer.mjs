@@ -1,4 +1,4 @@
-import { Model } from '../mvc/index.mjs';
+import { Model } from '../mvc/Model.mjs';
 import { CellCollection } from './CellCollection.mjs';
 import { GRAPH_LAYER_MARKER } from './symbols.mjs';
 

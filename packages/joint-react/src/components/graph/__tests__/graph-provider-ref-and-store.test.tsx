@@ -1,6 +1,6 @@
 import { render, waitFor } from '@testing-library/react';
 import { GraphProvider } from '../graph-provider';
-import { GraphStore } from '../../../store';
+import { GraphStore } from '../../../store/graph-store';
 
 describe('GraphProvider — store integration', () => {
   it('does not destroy the store on unmount when an external store is supplied (cleanup early-return branch)', async () => {

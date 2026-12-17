@@ -1,6 +1,6 @@
 import type { dia } from '@joint/core';
 import type { CellId } from '../types/cell.types';
-import type { RenderElement, RenderLink } from '../components';
+import type { RenderElement, RenderLink } from '../components/paper/paper.types';
 import type { PortalSelector } from '../mvc/paper.types';
 import type { GraphStore } from './graph-store';
 import { PaperView } from '../mvc/paper';

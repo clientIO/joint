@@ -4,9 +4,9 @@ import {
     has,
     isFunction,
     isObject,
-    isString
-} from '../util/util.mjs';
-import { matches } from '../util/utilHelpers.mjs';
+    isString,
+    matches
+} from '../util/utilHelpers.mjs';
 
 // Helpers
 // -------

@@ -4,7 +4,7 @@ import { useLatestRef } from '../../hooks/use-latest-ref';
 import { simpleScheduler } from '../../utils/scheduler';
 import { useImperativeApi } from '../../hooks/use-imperative-api';
 import { GraphStoreContext } from '../../context';
-import { GraphStore } from '../../store';
+import { GraphStore } from '../../store/graph-store';
 import type { AutoSizeOrigin } from '../../store/measurement';
 import type { ControlledSyncResult } from '../../store/graph-store';
 import type { OnIncrementalCellsChange } from '../../store/graph-projection';

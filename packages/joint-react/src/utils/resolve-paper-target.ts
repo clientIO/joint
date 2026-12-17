@@ -1,5 +1,5 @@
 import { dia } from '@joint/core';
-import type { PaperTarget } from '../types';
+import type { PaperTarget } from '../types/paper.types';
 import { isRef, isString } from './is';
 
 /**

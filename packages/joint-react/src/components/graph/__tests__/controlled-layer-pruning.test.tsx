@@ -2,7 +2,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { GraphProvider } from '../graph-provider';
 import { useGraphStore } from '../../../hooks/use-graph-store';
 import { useGraph } from '../../../hooks/use-graph';
-import type { GraphStore } from '../../../store';
+import type { GraphStore } from '../../../store/graph-store';
 import type { CellRecord, ElementRecord } from '../../../types/cell.types';
 import type { LayerRecord } from '../../../types/layer.types';
 import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';

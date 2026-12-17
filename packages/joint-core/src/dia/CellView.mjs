@@ -1,5 +1,5 @@
 import { config } from '../config/index.mjs';
-import { View } from '../mvc/index.mjs';
+import { View } from '../mvc/View.mjs';
 import {
     assign,
     guid,

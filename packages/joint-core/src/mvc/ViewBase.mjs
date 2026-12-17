@@ -8,7 +8,7 @@ import {
     pick,
     result,
     uniqueId
-} from '../util/util.mjs';
+} from '../util/utilHelpers.mjs';
 
 // ViewBase
 // -------------

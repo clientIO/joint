@@ -2,7 +2,7 @@ import { mvc, type dia } from '@joint/core';
 import type { IncrementalChange } from '../state/incremental.types';
 import { simpleScheduler } from '../utils/scheduler';
 import type { ElementJSONInit, LinkJSONInit, CellId } from '../types/cell.types';
-import { mapCellToAttributes } from '../state/data-mapping';
+import { mapCellToAttributes } from '../state/data-mapping/cell-mapper';
 import type { LayerRecord } from '../types/layer.types';
 import {
   assertLayerRecords,

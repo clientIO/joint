@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 import type { CellId } from '../types/cell.types';
-import type { GraphStore, PaperStore } from '../store';
+import type { GraphStore } from '../store/graph-store';
+import type { PaperStore } from '../store/paper-store';
 import type { Feature } from '../types/feature.types';
 
 // The context is deliberately untyped by ElementData/LinkData: consumers cast

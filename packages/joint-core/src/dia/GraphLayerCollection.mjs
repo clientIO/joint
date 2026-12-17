@@ -1,4 +1,4 @@
-import { Collection } from '../mvc/index.mjs';
+import { Collection } from '../mvc/Collection.mjs';
 import { DEFAULT_GRAPH_LAYER_TYPE, GraphLayer } from './GraphLayer.mjs';
 import { CELL_MARKER, GRAPH_LAYER_MARKER, GRAPH_LAYER_COLLECTION_MARKER, isMarkedConstructor } from './symbols.mjs';
 import * as util from '../util/index.mjs';

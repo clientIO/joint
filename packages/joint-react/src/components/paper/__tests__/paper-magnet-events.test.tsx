@@ -1,7 +1,8 @@
 /* eslint-disable react-perf/jsx-no-new-object-as-prop */
 import type { dia } from '@joint/core';
 import { render, waitFor } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../../components';
+import { GraphProvider } from '../../graph/graph-provider';
+import { Paper } from '../paper';
 import { usePaper } from '../../../hooks/use-paper';
 import type { PaperView } from '../../../mvc/paper';
 import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';

@@ -34,7 +34,7 @@ import {
 } from '../util/index.mjs';
 import { ViewBase } from '../mvc/ViewBase.mjs';
 import { Rect, Point, toRad } from '../g/index.mjs';
-import { View, views as viewsRegistry } from '../mvc/index.mjs';
+import { View, views as viewsRegistry } from '../mvc/View.mjs';
 import { CellView } from './CellView.mjs';
 import { ElementView } from './ElementView.mjs';
 import { LinkView } from './LinkView.mjs';

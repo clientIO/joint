@@ -1,5 +1,5 @@
 import { dia, shapes } from '@joint/core';
-import { mapAttributesToLink } from '../../state/data-mapping';
+import { mapAttributesToLink } from '../../state/data-mapping/link-mapper';
 import { ElementModel } from '../../mvc/element-model';
 import { LinkModel, LINK_MODEL_TYPE } from '../../mvc/link-model';
 

@@ -31,7 +31,7 @@
  * and type the controlled `require` boundaries without `as` casts.
  */
 import type { dia } from '@joint/core';
-import type { GraphStore as GraphStoreType } from '../../../store';
+import type { GraphStore } from '../../../store/graph-store';
 import type { PaperProps } from '../../paper/paper.types';
 import type * as ReactModule from 'react';
 import type * as ReactDomModule from 'react-dom';
@@ -173,11 +173,11 @@ const renderElement: PaperProps['renderElement'] = () =>
 const paperProps: PaperProps = { style: { width: 200, height: 200 }, renderElement };
 
 let mountSequence = 0;
-let capturedStore: GraphStoreType | null = null;
+let capturedStore: GraphStore | null = null;
 let measuredCalls: boolean[] = [];
 
 /** The store most recently seen by the probe; throws when none was captured. */
-function requireCapturedStore(): GraphStoreType {
+function requireCapturedStore(): GraphStore {
   if (!capturedStore) {
     throw new Error('Probe has not captured a graph store yet');
   }

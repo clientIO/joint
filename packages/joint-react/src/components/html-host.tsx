@@ -10,7 +10,7 @@ import {
 import { useMeasureElement } from '../hooks/use-measure-element';
 import { useCombinedRef } from '../hooks/use-combined-ref';
 import { useCell } from '../hooks/use-cell';
-import { selectElementSize } from '../selectors';
+import { selectElementSize } from '../selectors/cell-selectors';
 
 /**
  * Props accepted by {@link HTMLHost}. Inherits all standard `<div>` attributes.

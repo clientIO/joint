@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { dia, g } from '@joint/core';
 import { CellIdContext, PaperStoreContext, GraphStoreContext } from '../../context';
-import type { PaperStore } from '../../store';
+import type { PaperStore } from '../../store/paper-store';
 import { GraphStore } from '../../store/graph-store';
 import { useCellDrag, type CellDragState } from '../use-cell-drag';
 import {

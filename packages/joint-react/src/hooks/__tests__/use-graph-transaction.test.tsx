@@ -3,12 +3,12 @@
 import React from 'react';
 import { render, act, waitFor } from '@testing-library/react';
 import { GraphProvider } from '../../components/graph/graph-provider';
-import { Paper } from '../../components';
+import { Paper } from '../../components/paper/paper';
 import { useGraph } from '../use-graph';
 import { useGraphStore } from '../use-graph-store';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import type { CellRecord } from '../../types/cell.types';
-import type { GraphStore } from '../../store';
+import type { GraphStore } from '../../store/graph-store';
 import type { Transaction } from '../use-graph-transaction';
 
 const makeElement = (id: string, x = 0, y = 0): CellRecord =>

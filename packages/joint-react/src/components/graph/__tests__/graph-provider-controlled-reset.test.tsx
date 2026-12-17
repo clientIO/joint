@@ -2,7 +2,7 @@ import React, { useContext, useState } from 'react';
 import { act, render, waitFor } from '@testing-library/react';
 import { GraphProvider } from '../graph-provider';
 import { GraphStoreContext } from '../../../context';
-import type { GraphStore } from '../../../store';
+import type { GraphStore } from '../../../store/graph-store';
 import type { CellRecord } from '../../../types/cell.types';
 import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../../mvc/link-model';

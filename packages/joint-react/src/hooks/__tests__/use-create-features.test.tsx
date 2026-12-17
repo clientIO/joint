@@ -2,7 +2,8 @@
 import { StrictMode } from 'react';
 import { render, waitFor } from '@testing-library/react';
 import type { dia } from '@joint/core';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { FeaturesProvider } from '../../components/features-provider/features-provider';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import { GraphStore } from '../../store/graph-store';

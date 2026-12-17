@@ -1,4 +1,5 @@
-import { assign, isPlainObject, isObject, isPercentage, breakText } from '../../util/util.mjs';
+import { isPercentage, breakText } from '../../util/util.mjs';
+import { assign, isPlainObject, isObject } from '../../util/utilHelpers.mjs';
 import { isCalcExpression, evalCalcExpression } from '../../util/calc.mjs';
 import $ from '../../mvc/Dom/index.mjs';
 import V from '../../V/index.mjs';

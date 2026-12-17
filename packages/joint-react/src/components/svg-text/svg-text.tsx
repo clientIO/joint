@@ -3,7 +3,7 @@ import React, { forwardRef, useContext, useEffect, type SVGTextElementAttributes
 import type { CellId } from '../../types/cell.types';
 import { useCombinedRef } from '../../hooks/use-combined-ref';
 import { isNumber } from '../../utils/is';
-import { useGraph } from '../../hooks';
+import { useGraph } from '../../hooks/use-graph';
 import { CellIdContext } from '../../context';
 
 /** Options for resolving text wrap width. */

@@ -1,11 +1,11 @@
 import { useContext, useMemo, useReducer, useLayoutEffect, useRef } from 'react';
 import { PaperStoreContext } from '../context';
-import type { PaperStore } from '../store';
+import type { PaperStore } from '../store/paper-store';
 import { useGraphStore } from './use-graph-store';
 import { useInternalData } from './use-stores';
 import type { PaperView } from '../mvc/paper';
 import { DEFAULT_PAPER_ID } from '../mvc/paper';
-import type { PaperTarget } from '../types';
+import type { PaperTarget } from '../types/paper.types';
 import { resolvePaperId } from '../utils/resolve-paper-target';
 import { isRef } from '../utils/is';
 

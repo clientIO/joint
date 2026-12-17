@@ -2,7 +2,8 @@
 import { StrictMode } from 'react';
 import { dia } from '@joint/core';
 import { render } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { PaperView } from '../../mvc/paper';
 
 /**

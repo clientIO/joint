@@ -5,7 +5,7 @@ import type { TransformElementLayout } from '../store/measurement';
 import { usePaper } from './use-paper';
 import type { ElementSize } from '../types/cell.types';
 import { useCell } from './use-cell';
-import { selectElementSize } from '../selectors';
+import { selectElementSize } from '../selectors/cell-selectors';
 import { MEASURING_CLASS_NAME } from '../utils/class-names';
 
 /**

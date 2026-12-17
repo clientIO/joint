@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { GraphStoreContext } from '../context';
-import type { GraphStore } from '../store';
+import type { GraphStore } from '../store/graph-store';
 import type { ElementJSONInit, LinkJSONInit } from '../types/cell.types';
 
 /**

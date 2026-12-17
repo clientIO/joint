@@ -1,5 +1,5 @@
-import type { routers, connectors as connectorTypes, anchors, connectionPoints} from '@joint/core';
-import { connectors as connectorFns } from '@joint/core';
+import type { routers, anchors, connectionPoints } from '@joint/core';
+import { connectors } from '@joint/core';
 
 /**
  * Wraps a router so it falls back to straight-line routing when either end
@@ -24,10 +24,10 @@ export function straightRouterUntilConnected(router: routers.Router): routers.Ro
  * of the link is not connected to an element.
  * @param connector
  */
-export function straightConnectorUntilConnected(connector: connectorTypes.Connector): connectorTypes.Connector {
+export function straightConnectorUntilConnected(connector: connectors.Connector): connectors.Connector {
   return (sourcePoint, targetPoint, routePoints, args, linkView) => {
     if (!linkView?.model.getSourceCell() || !linkView.model.getTargetCell()) {
-      return connectorFns.straight(sourcePoint, targetPoint, routePoints, {}, linkView);
+      return connectors.straight(sourcePoint, targetPoint, routePoints, {}, linkView);
     }
     return connector(sourcePoint, targetPoint, routePoints, args, linkView);
   };

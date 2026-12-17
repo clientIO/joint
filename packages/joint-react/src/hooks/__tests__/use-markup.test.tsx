@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { render, waitFor } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { useMarkup } from '../use-markup';
 import { CellIdContext } from '../../context';
 import { ELEMENT_MODEL_TYPE, PORTAL_SELECTOR } from '../../mvc/element-model';

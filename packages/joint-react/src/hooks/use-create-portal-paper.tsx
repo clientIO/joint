@@ -18,13 +18,13 @@ import { useInternalData } from './use-stores';
 import { useCells } from './use-cells';
 import { useCellIds } from './use-cell-ids';
 import type { LinkRecord } from '../types/cell.types';
-import type { PaperStore } from '../store';
+import type { PaperStore } from '../store/paper-store';
 import { isPaperView } from '../mvc/paper';
 import type { PaperView } from '../mvc/paper';
 import type { DefaultLink, PaperProps, RenderLink } from '../components/paper/paper.types';
 import { HTMLBox } from '../components/html-box';
 
-import { mapLinkToAttributes } from '../state/data-mapping';
+import { mapLinkToAttributes } from '../state/data-mapping/link-mapper';
 import type { CanConnectOptions } from '../presets/can-connect';
 import { canConnect, toConnectionEnd } from '../presets/can-connect';
 import {

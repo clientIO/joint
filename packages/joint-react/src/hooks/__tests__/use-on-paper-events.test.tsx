@@ -1,11 +1,12 @@
 /* eslint-disable react-perf/jsx-no-new-object-as-prop */
 import { mvc } from '@joint/core';
 import { renderHook, render, waitFor } from '@testing-library/react';
-import { GraphProvider, Paper } from '../../components';
+import { GraphProvider } from '../../components/graph/graph-provider';
+import { Paper } from '../../components/paper/paper';
 import { useOnPaperEvents, subscribeToPaperEvents } from '../use-on-paper-events';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import type { CellRecord } from '../../types/cell.types';
-import type { PaperStore } from '../../store';
+import type { PaperStore } from '../../store/paper-store';
 import type { dia } from '@joint/core';
 
 const initialCells: readonly CellRecord[] = [

@@ -1,6 +1,8 @@
 /* eslint-disable react-perf/jsx-no-new-object-as-prop */
 import { useCallback } from 'react';
-import { GraphProvider, Paper, type GraphProviderProps, type PaperProps } from '../components';
+import { GraphProvider, type GraphProviderProps } from '../components/graph/graph-provider';
+import { Paper } from '../components/paper/paper';
+import type { PaperProps } from '../components/paper/paper.types';
 import { dia } from '@joint/core';
 import { DEFAULT_CELL_NAMESPACE } from '../store/graph-store';
 import { ELEMENT_MODEL_TYPE } from '../mvc/element-model';
