@@ -1,4 +1,4 @@
-import { assign, isPlainObject } from '../../util/utilHelpers.mjs';
+import { assign, isPlainObject } from '../../util/util.mjs';
 import $ from '../../mvc/Dom/index.mjs';
 
 import props from './props.mjs';

@@ -1,4 +1,4 @@
-import { isPlainObject } from '../../util/utilHelpers.mjs';
+import { isPlainObject } from '../../util/util.mjs';
 
 const validPropertiesList = ['checked', 'selected', 'disabled', 'readOnly', 'contentEditable', 'value', 'indeterminate'];
 

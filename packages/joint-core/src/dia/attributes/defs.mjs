@@ -1,4 +1,4 @@
-import { assign, isPlainObject } from '../../util/utilHelpers.mjs';
+import { assign, isPlainObject } from '../../util/util.mjs';
 
 function contextMarker(context) {
     var marker = {};

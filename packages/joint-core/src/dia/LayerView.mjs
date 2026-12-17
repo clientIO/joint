@@ -1,6 +1,5 @@
 import { View } from '../mvc/View.mjs';
-import { addClassNamePrefix } from '../util/util.mjs';
-import { clone } from '../util/utilHelpers.mjs';
+import { addClassNamePrefix, clone } from '../util/util.mjs';
 import { LAYER_VIEW_MARKER } from './symbols.mjs';
 
 export const LayerView = View.extend({

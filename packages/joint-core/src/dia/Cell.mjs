@@ -1,15 +1,4 @@
 import {
-    uuid,
-    setByPath,
-    unsetByPath,
-    getByPath,
-    timing,
-    interpolate,
-    nextFrame,
-    cancelFrame,
-    objectDifference
-} from '../util/util.mjs';
-import {
     union,
     result,
     merge,
@@ -18,16 +7,25 @@ import {
     isString,
     cloneDeep,
     omit,
+    uuid,
     isEmpty,
     assign,
     uniq,
     toArray,
+    setByPath,
+    unsetByPath,
+    getByPath,
+    timing,
+    interpolate,
+    nextFrame,
     without,
+    cancelFrame,
     defaultsDeep,
     has,
     sortBy,
-    defaults
-} from '../util/utilHelpers.mjs';
+    defaults,
+    objectDifference
+} from '../util/util.mjs';
 import { Model } from '../mvc/Model.mjs';
 import { cloneCells } from '../util/cloneCells.mjs';
 import { removeEmptyAttributes, removeAtTopLevelOnly } from '../util/removeEmptyAttributes.mjs';

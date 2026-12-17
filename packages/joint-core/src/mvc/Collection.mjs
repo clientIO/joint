@@ -8,7 +8,7 @@ import {
     isString,
     sortBy,
     toArray
-} from '../util/utilHelpers.mjs';
+} from '../util/util.mjs';
 
 
 // Collection
