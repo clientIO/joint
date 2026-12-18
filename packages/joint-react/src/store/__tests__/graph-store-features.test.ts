@@ -316,6 +316,7 @@ describe('GraphStore observer wiring', () => {
         } as CellRecord,
       ],
     });
+    store.connect();
 
     // Reach into the observer indirectly: invoke setMeasuredNode and then
     // trigger a resize that exercises the onBatchUpdate path. We can also
@@ -497,6 +498,7 @@ describe('GraphStore size observer integration', () => {
         } as CellRecord,
       ],
     });
+    store.connect();
 
     const node = document.createElement('div');
     store.measurement.observe({ id: 'a', node });
@@ -520,6 +522,7 @@ describe('GraphStore size observer integration', () => {
         } as CellRecord,
       ],
     });
+    store.connect();
 
     const node = document.createElement('div');
     store.measurement.observe({
@@ -560,6 +563,7 @@ describe('GraphStore size observer integration', () => {
         } as CellRecord,
       ],
     });
+    store.connect();
 
     const node = document.createElement('div');
     store.measurement.observe({ id: 'a', node });

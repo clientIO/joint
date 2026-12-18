@@ -71,6 +71,7 @@ function createWithGraphProjection(count: number) {
   const graph = createGraph();
   populateGraph(graph, count);
   const view = graphProjection({ graph });
+  view.connect();
 
   for (let index = 0; index < count; index++) {
     view.cells.subscribe(`el-${index}`, () => {});
@@ -87,6 +88,7 @@ function createWithGraphStore(count: number) {
   const store = new GraphStore({
     initialCells: buildInitialCells(count),
   });
+  store.connect();
 
   for (let index = 0; index < count; index++) {
     store.graphProjection.cells.subscribe(`el-${index}`, () => {});

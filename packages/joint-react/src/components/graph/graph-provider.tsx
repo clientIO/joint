@@ -1,6 +1,5 @@
 import type { dia } from '@joint/core';
-import React, { useLayoutEffect } from 'react';
-import { useImperativeApi } from '../../hooks/use-imperative-api';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GraphStoreContext } from '../../context';
 import { GraphStore } from '../../store';
 import type { AutoSizeOrigin } from '../../store/measurement';
@@ -126,52 +125,66 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
 
   const isControlled = !!cells;
 
-  const { isReady, ref } = useImperativeApi<GraphStore<ElementJSONInit, LinkJSONInit>>(
-    {
-      onLoad() {
-        const graphStore =
-          store ??
-          new GraphStore<ElementJSONInit, LinkJSONInit>({
-            graph,
-            cellNamespace,
-            cellModel,
-            initialCells: cells ?? initialCells ?? [],
-            autoSizeOrigin,
-          });
-        return {
-          cleanup() {
-            if (store) return;
-            graphStore.destroy(!!graph);
-          },
-          instance: graphStore,
-        };
-      },
-    },
-    []
+  // Created during render and kept for the provider's lifetime: creating a
+  // store has no side effects, so the one a StrictMode double render discards
+  // leaves nothing behind, and the store survives what hides the provider
+  // without unmounting it.
+  const [graphStore] = useState(
+    () =>
+      store ??
+      new GraphStore<ElementJSONInit, LinkJSONInit>({
+        graph,
+        cellNamespace,
+        cellModel,
+        initialCells: cells ?? initialCells ?? [],
+        autoSizeOrigin,
+      })
   );
 
+  // Registered before the store connects, so the changes it catches up with
+  // on connect reach the current props.
   useLayoutEffect(() => {
-    if (!isReady) return;
-    ref.current.setOnIncrementalCellsChange((changeSet) => {
+    graphStore.setOnIncrementalCellsChange((changeSet) => {
       onIncrementalCellsChange?.(changeSet);
       if (onCellsChange) {
-        onCellsChange([...ref.current.graphProjection.cells.getAll()]);
+        onCellsChange([...graphStore.graphProjection.cells.getAll()]);
         return;
       }
       if (isControlled) {
-        ref.current.applyControlled(cells);
+        graphStore.applyControlled(cells);
       }
     });
-    if (isControlled) {
-      ref.current.applyControlled(cells ?? []);
-    }
-  }, [isReady, onIncrementalCellsChange, onCellsChange, ref, isControlled, cells]);
+  }, [graphStore, onIncrementalCellsChange, onCellsChange, isControlled, cells]);
 
-  if (!isReady) {
-    return null;
-  }
+  // The store listens to the graph only while the provider is shown. A
+  // `<Suspense>` that suspends again or an `<Activity>` that hides the provider
+  // runs this cleanup; showing it again connects the same store, which catches
+  // up with what changed in the graph meanwhile.
+  const [isReady, setIsReady] = useState(false);
+  useLayoutEffect(() => {
+    const disconnect = graphStore.connect();
+    setIsReady(true);
+    return disconnect;
+  }, [graphStore]);
 
-  return <GraphStoreContext.Provider value={ref.current}>{children}</GraphStoreContext.Provider>;
+  // Readers shown again by an `<Activity>` subscribe after the store caught up.
+  useEffect(() => graphStore.graphProjection.notifyReaders(), [graphStore]);
+
+  // Applied only when `cells` changes: showing the provider again runs this
+  // effect with the same `cells`, which would undo a change the graph got while
+  // hidden before the parent receives it through `onCellsChange`.
+  const appliedCellsRef = useRef<typeof cells>(undefined);
+  useLayoutEffect(() => {
+    if (cells === appliedCellsRef.current) return;
+    appliedCellsRef.current = cells;
+    if (!cells) return;
+    graphStore.applyControlled(cells);
+  }, [graphStore, cells]);
+
+  // Children mount once the store is connected: only then does it hold the initial cells.
+  if (!isReady) return null;
+
+  return <GraphStoreContext.Provider value={graphStore}>{children}</GraphStoreContext.Provider>;
 }
 
 /**

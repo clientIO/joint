@@ -16,6 +16,7 @@ describe('GraphStore', () => {
   describe('constructor', () => {
     it('creates with a default graph and an empty cells container', () => {
       const store = new GraphStore({});
+      store.connect();
       expect(store.graph).toBeInstanceOf(dia.Graph);
       expect(store.graphProjection).toBeDefined();
       expect(store.graphProjection.cells.getSize()).toBe(0);
@@ -25,6 +26,7 @@ describe('GraphStore', () => {
     it('honors an externally-provided graph', () => {
       const graph = createGraph();
       const store = new GraphStore({ graph });
+      store.connect();
       expect(store.graph).toBe(graph);
       store.destroy(true);
     });
@@ -45,6 +47,7 @@ describe('GraphStore', () => {
         } as CellRecord,
       ];
       const store = new GraphStore({ initialCells });
+      store.connect();
       expect(store.graph.getCell('a')).toBeDefined();
       expect(store.graph.getCell('b')).toBeDefined();
       expect(store.graphProjection.cells.getSize()).toBe(2);
@@ -60,6 +63,7 @@ describe('GraphStore', () => {
         size: { width: 10, height: 10 },
       });
       const store = new GraphStore({ graph });
+      store.connect();
       expect(store.graphProjection.cells.has('a')).toBe(true);
       store.destroy(true);
     });
@@ -74,6 +78,7 @@ describe('GraphStore', () => {
         } as CellRecord,
       ];
       const store = new GraphStore({ initialCells });
+      store.connect();
       // simpleScheduler defers the bump to a microtask.
       await flush();
       expect(sizingVersion(store)).toBeGreaterThan(0);
@@ -90,6 +95,7 @@ describe('GraphStore', () => {
         } as CellRecord,
       ];
       const store = new GraphStore({ initialCells: zeroSized });
+      store.connect();
       await flush();
       expect(sizingVersion(store)).toBe(1);
       store.destroy(false);
@@ -104,6 +110,7 @@ describe('GraphStore', () => {
           } as CellRecord,
         ],
       });
+      linksOnly.connect();
       await flush();
       expect(sizingVersion(linksOnly)).toBe(0);
       linksOnly.destroy(false);
@@ -114,6 +121,7 @@ describe('GraphStore', () => {
         { id: 'a', type: ELEMENT_MODEL_TYPE, position: { x: 0, y: 0 } } as CellRecord,
       ];
       const store = new GraphStore({ initialCells });
+      store.connect();
       await flush();
       // No paper holds the seed back, so it is delivered at once.
       expect(sizingVersion(store)).toBe(1);
@@ -152,6 +160,7 @@ describe('GraphStore', () => {
         target: { x: 100, y: 100 },
       });
       const store = new GraphStore({ initialCells: [element, link] });
+      store.connect();
       expect(store.graph.getCell('dia-el')).toBeDefined();
       expect(store.graph.getCell('dia-lk')).toBeDefined();
       expect(store.graphProjection.cells.getSize()).toBe(2);
@@ -165,6 +174,7 @@ describe('GraphStore', () => {
         size: { width: 100, height: 50 },
       });
       const store = new GraphStore({ initialCells: [rect] });
+      store.connect();
       expect(store.graph.getCell('rect-1')).toBeDefined();
       expect(store.graph.getCell('rect-1')!.get('type')).toBe('standard.Rectangle');
       expect(store.graphProjection.cells.getSize()).toBe(1);
@@ -184,6 +194,7 @@ describe('GraphStore', () => {
         size: { width: 20, height: 20 },
       });
       const store = new GraphStore({ initialCells: [record, diaElement] });
+      store.connect();
       expect(store.graph.getCell('rec-a')).toBeDefined();
       expect(store.graph.getCell('dia-b')).toBeDefined();
       expect(store.graphProjection.cells.getSize()).toBe(2);
@@ -200,6 +211,7 @@ describe('GraphStore', () => {
         } as CellRecord,
       ];
       const store = new GraphStore({ initialCells: cells });
+      store.connect();
       expect(store.graphProjection.cells.has('x')).toBe(true);
       expect(store.graph.getCell('x')).toBeDefined();
       store.destroy(false);
@@ -210,6 +222,7 @@ describe('GraphStore', () => {
     it('fires with the full cells array after a graph mutation', async () => {
       const onCellsChange = jest.fn();
       const store = new GraphStore({});
+      store.connect();
       store.setOnIncrementalCellsChange(() => {
         onCellsChange(store.graphProjection.cells.getAll());
       });
@@ -243,6 +256,7 @@ describe('GraphStore', () => {
     it('fires with added/changed/removed summary', async () => {
       const snaps: Array<ReturnType<typeof snapshot>> = [];
       const store = new GraphStore({});
+      store.connect();
       store.setOnIncrementalCellsChange((c) =>
         snaps.push(snapshot(c as Parameters<typeof snapshot>[0]))
       );
@@ -263,6 +277,7 @@ describe('GraphStore', () => {
     it('reports links alongside elements in the unified pipeline', async () => {
       const snaps: Array<ReturnType<typeof snapshot>> = [];
       const store = new GraphStore({});
+      store.connect();
       store.setOnIncrementalCellsChange((c) =>
         snaps.push(snapshot(c as Parameters<typeof snapshot>[0]))
       );
@@ -304,6 +319,7 @@ describe('GraphStore', () => {
         } as CellRecord,
       ];
       const store = new GraphStore({ initialCells: initial });
+      store.connect();
       expect(store.graphProjection.cells.has('a')).toBe(true);
 
       store.applyControlled([
@@ -326,6 +342,7 @@ describe('GraphStore', () => {
     // version stayed `0` until the next graph change.
     it('settles the elements that waited for the last paper', async () => {
       const store = new GraphStore({});
+      store.connect();
       const { remove } = store.addPaper('p1', { paperOptions: {} });
       store.graph.addCell({
         id: 'a',
@@ -346,6 +363,7 @@ describe('GraphStore', () => {
   describe('destroy', () => {
     it('clears features, papers, and internal state', () => {
       const store = new GraphStore({});
+      store.connect();
       store.destroy(false);
       expect(Object.keys(store.features)).toHaveLength(0);
       expect(store.paperStores.size).toBe(0);
@@ -372,6 +390,7 @@ describe('GraphStore', () => {
 
     it('warns when an auto-sized (observed) element is resized externally', () => {
       const store = new GraphStore({});
+      store.connect();
       const element = addElement(store, 'autoA');
       const cleanup = measure(store, 'autoA');
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -391,6 +410,7 @@ describe('GraphStore', () => {
 
     it('does not warn for measurement-driven (autoSize) writes', () => {
       const store = new GraphStore({});
+      store.connect();
       const element = addElement(store, 'autoB');
       const cleanup = measure(store, 'autoB');
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -405,6 +425,7 @@ describe('GraphStore', () => {
 
     it('does not warn for a non-auto-sized element (useModelGeometry)', () => {
       const store = new GraphStore({});
+      store.connect();
       const element = addElement(store, 'staticC'); // never registered with the observer
       const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
 

@@ -48,6 +48,7 @@ type Transform = Parameters<ReturnType<typeof createMeasurement>['observe']>[0][
 function setup(autoSizeOrigin: AutoSizeOrigin = 'top-left') {
   const graph = new dia.Graph({}, { cellNamespace: DEFAULT_CELL_NAMESPACE });
   const measurement = createMeasurement({ graph, autoSizeOrigin, paperStores: NO_PAPERS });
+  measurement.connect();
   /** The sizing version right now. */
   const version = () => measurement.getSizingVersion();
   const nodesById = new Map<string, Element[]>();
@@ -789,6 +790,7 @@ describe('measurement — graph events', () => {
       autoSizeOrigin: 'top-left',
       paperStores: NO_PAPERS,
     });
+    measurement.connect();
     await flush();
     expect(measurement.getSizingVersion()).toBe(1);
 

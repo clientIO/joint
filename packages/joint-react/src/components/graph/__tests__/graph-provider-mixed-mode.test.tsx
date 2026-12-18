@@ -101,4 +101,27 @@ describe('GraphProvider controlled / uncontrolled', () => {
     await waitFor(() => expect(storeRef).toBeDefined());
     await waitFor(() => expect(storeRef.graphProjection.cells.getSize()).toBe(2));
   });
+
+  it('controlled again with the same cells array: applies it over edits made while uncontrolled', async () => {
+    const { rerender } = render(
+      <GraphProvider cells={INITIAL_CONTROLLED_CELLS}>
+        <Probe />
+      </GraphProvider>
+    );
+    rerender(
+      <GraphProvider>
+        <Probe />
+      </GraphProvider>
+    );
+    act(() => {
+      storeRef.graph.getCell('e1').remove();
+    });
+    rerender(
+      <GraphProvider cells={INITIAL_CONTROLLED_CELLS}>
+        <Probe />
+      </GraphProvider>
+    );
+
+    expect(storeRef.graph.getCell('e1')).toBeDefined();
+  });
 });

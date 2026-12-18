@@ -4,6 +4,7 @@ import { graphProjection } from '../graph-projection';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../mvc/link-model';
 import { isElementType, isLinkType } from '../../utils/cell-type';
+import { mapLinkToAttributes } from '../../state/data-mapping/link-mapper';
 import type { CellRecord, ElementRecord, LinkRecord } from '../../types/cell.types';
 
 function createGraph(): dia.Graph {
@@ -13,6 +14,7 @@ function createGraph(): dia.Graph {
 function setup() {
   const graph = createGraph();
   const view = graphProjection({ graph });
+  view.connect();
   return { graph, view };
 }
 
@@ -426,12 +428,54 @@ describe('graphProjection — link propagation', () => {
     expect(linkAfter).toBe(linkBefore);
     view.destroy();
   });
+
+  it('preserves the link record reference after the link itself changed once', async () => {
+    const { graph, view } = setup();
+    addElement(graph, 'el-1', 10, 20);
+    addElement(graph, 'el-2', 300, 400);
+    addLink(graph, 'link-1', 'el-1', 'el-2');
+    await flush();
+    (graph.getCell('link-1') as dia.Link).set('data', { label: 'changed' });
+    await flush();
+
+    const linkBefore = view.cells.get('link-1');
+    expect(linkBefore).not.toHaveProperty('position');
+    expect(linkBefore).not.toHaveProperty('size');
+    (graph.getCell('el-1') as dia.Element).position(50, 60);
+    await flush();
+    expect(view.cells.get('link-1')).toBe(linkBefore);
+    view.destroy();
+  });
+
+  it('preserves the record reference of a link with a labelMap', async () => {
+    const { graph, view } = setup();
+    addElement(graph, 'el-1', 10, 20);
+    addElement(graph, 'el-2', 300, 400);
+    graph.addCell(
+      mapLinkToAttributes({
+        id: 'link-1',
+        type: LINK_MODEL_TYPE,
+        source: { id: 'el-1' },
+        target: { id: 'el-2' },
+        labelMap: { name: { text: 'label' } },
+      })
+    );
+    await flush();
+
+    const linkBefore = getLink(graph, view, 'link-1');
+    expect(linkBefore?.labelMap).toEqual({ name: expect.objectContaining({ text: 'label' }) });
+    (graph.getCell('el-1') as dia.Element).position(50, 60);
+    await flush();
+    expect(view.cells.get('link-1')).toBe(linkBefore);
+    view.destroy();
+  });
 });
 
 describe('graphProjection — controlled-mode updateGraph round-trip', () => {
   it('all cells persist after position change and updateGraph round-trip', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     const initialCells: readonly CellRecord[] = [
       {
@@ -651,6 +695,7 @@ describe('graphProjection — LAYOUT_UPDATE_EVENT path', () => {
   it('fresh layout update has correct values after updateGraph seeding', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     view.updateGraph({
       cells: [
@@ -764,6 +809,7 @@ describe('graphProjection — syncFromGraph and partial updateGraph', () => {
     addElement(graph, 'a');
     addElement(graph, 'b', 50, 0);
     const view = graphProjection({ graph });
+    view.connect();
     view.syncFromGraph();
     expect(view.cells.has('a')).toBe(true);
     expect(view.cells.has('b')).toBe(true);
@@ -782,6 +828,7 @@ describe('graphProjection — syncFromGraph and partial updateGraph', () => {
       },
     ]);
     const view = graphProjection({ graph });
+    view.connect();
     view.syncFromGraph();
     view.updateGraph({ flag: 'updateFromReact' });
 
@@ -814,6 +861,7 @@ describe('graphProjection — custom cell types', () => {
     const namespace = { ...DEFAULT_CELL_NAMESPACE, custom: { Foo: CustomCell } };
     const graph = new dia.Graph({}, { cellNamespace: namespace });
     const view = graphProjection({ graph });
+    view.connect();
     graph.addCell({ id: 'custom-1', type: 'custom.Foo' } as unknown as dia.Cell.JSON);
     await flush();
     const record = view.cells.get('custom-1');

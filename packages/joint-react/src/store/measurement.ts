@@ -93,6 +93,17 @@ const isSameSize = (a: number, b: number) => Math.abs(a - b) <= EPSILON;
 const roundToTwoDecimals = (value: number) => Math.round(value * 100) / 100;
 
 /**
+ * The ids of the graph's elements.
+ * @param graph - The graph to read.
+ * @returns A new set of the element ids.
+ */
+function getElementIds(graph: dia.Graph): Set<CellId> {
+  const ids = new Set<CellId>();
+  for (const element of graph.getElements()) ids.add(element.id);
+  return ids;
+}
+
+/**
  * Everything `@joint/react` knows about measuring elements, for one graph:
  * sizing elements from their rendered DOM node ({@link useMeasureElement}) and
  * telling when sizes are settled ({@link useOnElementsMeasured}).
@@ -280,47 +291,79 @@ export function createMeasurement(options: Options) {
     markChanged();
   };
 
+  const forget = (id: CellId) => {
+    // What is left has to be laid out again, so a removal is a change too.
+    elementCount -= 1;
+    outstanding.delete(id);
+    awaitingFirstReport.delete(id);
+    markChanged();
+  };
+
   // An external graph may already hold elements.
   for (const element of graph.getElements()) track(element);
 
-  const listener = new mvc.Listener();
-  listener.listenTo(graph, 'add', (cell: dia.Cell) => {
-    if (cell.isElement()) track(cell);
-  });
-  listener.listenTo(graph, 'remove', (cell: dia.Cell) => {
-    if (!cell.isElement()) return;
-    // What is left has to be laid out again, so a removal is a change too.
-    elementCount -= 1;
-    outstanding.delete(cell.id);
-    awaitingFirstReport.delete(cell.id);
-    markChanged();
-  });
-  listener.listenTo(graph, 'reset', () => {
-    // The reset replaces the diagram: until its first settled pass nothing is measured.
-    elementCount = 0;
-    outstanding.clear();
-    awaitingFirstReport.clear();
-    hasUndeliveredChange = false;
-    if (version > 0) setVersion(0);
-    // `reset` suppresses the per-cell `add` events, and the collection it
-    // carries holds only the default layer's cells.
-    for (const element of graph.getElements()) track(element);
-  });
-  listener.listenTo(
-    graph,
-    'change:size',
-    (cell: dia.Cell, _size: dia.Size, changeOptions: dia.Cell.Options = {}) => {
-      if (changeOptions[AUTO_SIZE_OPTION]) {
-        outstanding.delete(cell.id);
-        markChanged();
-      } else if (nodesById.has(cell.id)) {
-        // The measured content size overrides this resize.
-        warnResizeOnAutoSizedElement(cell.id);
-      }
+  /** The element ids counted when the graph was last followed. */
+  let countedElementIds = getElementIds(graph);
+
+  /** Counts the elements the graph gained and lost while it was not followed. */
+  const syncFromGraph = () => {
+    const missingIds = new Set(countedElementIds);
+    for (const element of graph.getElements()) {
+      const isCounted = missingIds.delete(element.id);
+      if (!isCounted) track(element);
     }
-  );
+    for (const id of missingIds) forget(id);
+  };
+
+  const listener = new mvc.Listener();
+  const startListening = () => {
+    listener.listenTo(graph, 'add', (cell: dia.Cell) => {
+      if (cell.isElement()) track(cell);
+    });
+    listener.listenTo(graph, 'remove', (cell: dia.Cell) => {
+      if (cell.isElement()) forget(cell.id);
+    });
+    listener.listenTo(graph, 'reset', () => {
+      // The reset replaces the diagram: until its first settled pass nothing is measured.
+      elementCount = 0;
+      outstanding.clear();
+      awaitingFirstReport.clear();
+      hasUndeliveredChange = false;
+      if (version > 0) setVersion(0);
+      // `reset` suppresses the per-cell `add` events, and the collection it
+      // carries holds only the default layer's cells.
+      for (const element of graph.getElements()) track(element);
+    });
+    listener.listenTo(
+      graph,
+      'change:size',
+      (cell: dia.Cell, _size: dia.Size, changeOptions: dia.Cell.Options = {}) => {
+        if (changeOptions[AUTO_SIZE_OPTION]) {
+          outstanding.delete(cell.id);
+          markChanged();
+        } else if (nodesById.has(cell.id)) {
+          // The measured content size overrides this resize.
+          warnResizeOnAutoSizedElement(cell.id);
+        }
+      }
+    );
+  };
+
+  const stopListening = () => {
+    listener.stopListening();
+    countedElementIds = getElementIds(graph);
+  };
 
   return {
+    /**
+     * Starts following the graph, after counting what changed while nothing listened.
+     * @returns Stops following the graph.
+     */
+    connect() {
+      startListening();
+      syncFromGraph();
+      return stopListening;
+    },
     /**
      * The sizing version: `0` while nothing is measured, otherwise a number
      * that changes once per settled change. See {@link useOnElementsMeasured}.
