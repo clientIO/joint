@@ -48,6 +48,26 @@ export function prepareFixedRanks(glGraph) {
     return { ranks, sameRankLinkIds, reversedEdges, ranker: createFixedRanker(layoutRanks) };
 }
 
+// The extent of every rank along the rank axis, in the order along the axis.
+// `ranks` maps the (non-cluster) nodes to their ranks.
+export function getRankExtents(glGraph, ranks, axis, dimension) {
+
+    const extents = new Map();
+    ranks.forEach((rank, nodeId) => {
+        const node = glGraph.node(nodeId);
+        const start = node[axis] - node[dimension] / 2;
+        const end = node[axis] + node[dimension] / 2;
+        const extent = extents.get(rank);
+        if (extent) {
+            extent.start = Math.min(extent.start, start);
+            extent.end = Math.max(extent.end, end);
+        } else {
+            extents.set(rank, { rank, start, end });
+        }
+    });
+    return Array.from(extents.values()).sort((a, b) => a.start - b.start);
+}
+
 // Flips the points of the reversed edges back to go from the source to the target.
 function restoreReversedEdges(glGraph, reversedEdges) {
 
@@ -67,24 +87,9 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
     const axis = horizontal ? 'x' : 'y';
     const dimension = horizontal ? 'width' : 'height';
 
-    // The extent of every rank along the rank axis.
-    const extents = new Map();
-    ranks.forEach((rank, nodeId) => {
-        const node = glGraph.node(nodeId);
-        const start = node[axis] - node[dimension] / 2;
-        const end = node[axis] + node[dimension] / 2;
-        const extent = extents.get(rank);
-        if (extent) {
-            extent.start = Math.min(extent.start, start);
-            extent.end = Math.max(extent.end, end);
-        } else {
-            extents.set(rank, { rank, start, end });
-        }
-    });
-
     // The gaps between the neighboring ranks (in the order along the axis)
     // with the empty ranks between them.
-    const sortedExtents = Array.from(extents.values()).sort((a, b) => a.start - b.start);
+    const sortedExtents = getRankExtents(glGraph, ranks, axis, dimension);
     const gaps = [];
     let totalDelta = 0;
     for (let i = 1; i < sortedExtents.length; i++) {
@@ -191,11 +196,14 @@ function createFixedRanker(ranks) {
 // Finishes the dagre layout for the `fixed` ranker:
 // - flips the reversed edges back,
 // - adds the room for the empty ranks.
+// Returns the size of an empty rank (along the rank axis).
 export function finishFixedRanks(glGraph, fixedRanks, opt) {
 
     restoreReversedEdges(glGraph, fixedRanks.reversedEdges);
     const rankSep = util.isNumber(opt.rankSep) ? opt.rankSep : DAGRE_RANK_SEP;
     const emptyRankSize = (Number.isFinite(opt.emptyRankSize) && opt.emptyRankSize > 0) ? opt.emptyRankSize : 0;
     const rankDir = (opt.rankDir || 'TB').toUpperCase();
-    addEmptyRanks(glGraph, fixedRanks.ranks, rankSep + emptyRankSize, rankDir);
+    const size = rankSep + emptyRankSize;
+    addEmptyRanks(glGraph, fixedRanks.ranks, size, rankDir);
+    return size;
 }

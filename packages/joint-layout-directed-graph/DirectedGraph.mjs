@@ -1,7 +1,7 @@
 import * as dagreUtil from '@dagrejs/dagre';
 import * as graphlibUtil from '@dagrejs/graphlib';
 import { util, g, dia } from '@joint/core';
-import { prepareFixedRanks, finishFixedRanks } from './fixedRanker.mjs';
+import { prepareFixedRanks, finishFixedRanks, getRankExtents } from './fixedRanker.mjs';
 
 // A cluster is ranked by its children, so its own rank is never passed to dagre.
 function removeClusterRanks(glGraph) {
@@ -15,6 +15,66 @@ function removeClusterRanks(glGraph) {
         delete clusterLabel.rank;
         glGraph.setNode(nodeId, clusterLabel);
     });
+}
+
+// The ranks dagre gave to the (non-cluster) nodes, numbered from 0 without gaps.
+function getNodeRanks(glGraph) {
+
+    const dagreRanks = new Map();
+    glGraph.nodes().forEach((nodeId) => {
+        if (glGraph.children(nodeId).length > 0) return;
+        dagreRanks.set(nodeId, glGraph.node(nodeId).rank);
+    });
+    const usedRanks = Array.from(new Set(dagreRanks.values())).sort((a, b) => a - b);
+    const rankByDagreRank = new Map(usedRanks.map((dagreRank, index) => [dagreRank, index]));
+    const ranks = new Map();
+    dagreRanks.forEach((dagreRank, nodeId) => ranks.set(nodeId, rankByDagreRank.get(dagreRank)));
+    return ranks;
+}
+
+// Describes the ranks of the layout: one item per rank, from the first to the last rank,
+// with its `start` and `end` along the rank axis. The ranks cover the `bbox` without gaps:
+// the border between two neighboring ranks is in the middle of the gap between their nodes.
+// `nodeRanks` maps the (non-cluster) nodes to their ranks. An empty rank between two of
+// them (the `fixed` ranker only) is `emptyRankSize` large.
+function getRanks(glGraph, bbox, nodeRanks, emptyRankSize) {
+
+    const { rankdir = 'TB' } = glGraph.graph();
+    const horizontal = ['LR', 'RL'].includes(rankdir.toUpperCase());
+    const axis = horizontal ? 'x' : 'y';
+    const dimension = horizontal ? 'width' : 'height';
+
+    const extents = getRankExtents(glGraph, nodeRanks, axis, dimension);
+    if (extents.length === 0) return [];
+
+    const ranks = [];
+    let start = Math.min(bbox[axis], extents[0].start);
+    extents.forEach((extent, index) => {
+        const { rank } = extent;
+        const nextExtent = extents[index + 1];
+        if (!nextExtent) {
+            const end = Math.max(bbox[axis] + bbox[dimension], extent.end);
+            ranks.push({ rank, start, end, empty: false });
+            return;
+        }
+        // The two ranks share the gap left by the empty ranks between them.
+        const emptyRankCount = Math.abs(nextExtent.rank - rank) - 1;
+        const emptyRanksSize = emptyRankCount * emptyRankSize;
+        const end = (extent.end + nextExtent.start - emptyRanksSize) / 2;
+        ranks.push({ rank, start, end, empty: false });
+        const rankStep = Math.sign(nextExtent.rank - rank);
+        for (let i = 1; i <= emptyRankCount; i++) {
+            ranks.push({
+                rank: rank + i * rankStep,
+                start: end + (i - 1) * emptyRankSize,
+                end: end + i * emptyRankSize,
+                empty: true
+            });
+        }
+        start = end + emptyRanksSize;
+    });
+
+    return ranks.sort((a, b) => a.rank - b.rank);
 }
 
 export const DirectedGraph = {
@@ -211,8 +271,13 @@ export const DirectedGraph = {
             customOrder,
         });
 
+        let nodeRanks, emptyRankSize;
         if (fixedRanks) {
-            finishFixedRanks(glGraph, fixedRanks, opt);
+            nodeRanks = fixedRanks.ranks;
+            emptyRankSize = finishFixedRanks(glGraph, fixedRanks, opt);
+        } else {
+            nodeRanks = getNodeRanks(glGraph);
+            emptyRankSize = 0;
         }
 
         // Wrap all graph changes into a batch.
@@ -253,13 +318,15 @@ export const DirectedGraph = {
 
         // Width and height of the graph extended by margins.
         var glSize = glGraph.graph();
-        // Return the bounding box of the graph after the layout.
-        return new g.Rect(
+        // Return the bounding box of the graph after the layout, with the ranks on it.
+        const bbox = new g.Rect(
             marginX,
             marginY,
             Math.abs(glSize.width - 2 * marginX),
             Math.abs(glSize.height - 2 * marginY)
         );
+        bbox.ranks = getRanks(glGraph, bbox, nodeRanks, emptyRankSize);
+        return bbox;
     },
 
     fromGraphLib: function(glGraph, opt) {

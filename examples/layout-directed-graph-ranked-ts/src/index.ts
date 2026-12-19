@@ -1,4 +1,4 @@
-import { dia, shapes } from '@joint/core';
+import { dia, shapes, V } from '@joint/core';
 import { DirectedGraph } from '@joint/layout-directed-graph';
 import './styles.css';
 
@@ -143,11 +143,50 @@ graph.resetCells([
 const rankDirSelect = document.getElementById('rank-dir') as HTMLSelectElement;
 const emptyRankSizeInput = document.getElementById('empty-rank-size') as HTMLInputElement;
 
+// The swimlanes are plain SVG, drawn behind the cells in the back layer of the paper.
+const vSwimlanes = V('g', { class: 'swimlanes' });
+vSwimlanes.appendTo(paper.getLayerView(dia.Paper.Layers.BACK).el);
+
+// Draws one lane for every rank the layout returned, over the whole paper.
+function drawSwimlanes(ranks: DirectedGraph.Rank[], horizontal: boolean) {
+    const area = paper.getArea();
+    const areaStart = horizontal ? area.x : area.y;
+    const areaEnd = areaStart + (horizontal ? area.width : area.height);
+    const vLanes: V[] = [];
+    const vLabels: V[] = [];
+    ranks.forEach(({ rank, empty, ...lane }, index) => {
+        // The first and the last lane are extended to the border of the paper.
+        const start = (index === 0) ? areaStart : lane.start;
+        const end = (index === ranks.length - 1) ? areaEnd : lane.end;
+        const vLane = V('rect', {
+            x: horizontal ? start : area.x,
+            y: horizontal ? area.y : start,
+            width: horizontal ? end - start : area.width,
+            height: horizontal ? area.height : end - start
+        });
+        vLane.addClass('swimlane');
+        vLane.toggleClass('swimlane-odd', index % 2 === 1);
+        vLane.toggleClass('swimlane-empty', empty);
+        vLanes.push(vLane);
+
+        const vLabel = V('text', {
+            class: 'swimlane-label',
+            x: (horizontal ? start : area.x) + 8,
+            y: (horizontal ? area.y : start) + 18
+        });
+        vLabel.text(empty ? `Rank ${rank}\nempty` : `Rank ${rank}`);
+        vLabels.push(vLabel);
+    });
+    // The labels are drawn over all the lanes.
+    vSwimlanes.empty().append([...vLanes, ...vLabels]);
+}
+
 function layout() {
     const emptyRankSize = emptyRankSizeInput.value === '' ? undefined : Number(emptyRankSizeInput.value);
-    DirectedGraph.layout(graph, {
+    const rankDir = rankDirSelect.value as DirectedGraph.LayoutOptions['rankDir'];
+    const { ranks } = DirectedGraph.layout(graph, {
         ranker: 'fixed',
-        rankDir: rankDirSelect.value as DirectedGraph.LayoutOptions['rankDir'],
+        rankDir,
         // Without it, an empty rank is as large as `rankSep`.
         emptyRankSize,
         rankSep: 60,
@@ -157,6 +196,7 @@ function layout() {
         exportElement: (element) => ({ ...element.size(), rank: element.get('rank') })
     });
     paper.fitToContent({ padding: 40, allowNewOrigin: 'any', useModelGeometry: true });
+    drawSwimlanes(ranks, rankDir === 'LR');
 }
 
 rankDirSelect.addEventListener('change', layout);

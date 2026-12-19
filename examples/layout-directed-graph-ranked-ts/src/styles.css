@@ -28,3 +28,22 @@ body {
 .canvas {
     overflow: auto;
 }
+
+.swimlane {
+    fill: #f8fafc;
+    stroke: #e2e8f0;
+}
+
+.swimlane-odd {
+    fill: #f1f5f9;
+}
+
+.swimlane-empty {
+    stroke-dasharray: 4 3;
+}
+
+.swimlane-label {
+    fill: #94a3b8;
+    font-size: 12px;
+    pointer-events: none;
+}

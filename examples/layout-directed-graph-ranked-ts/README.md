@@ -1,6 +1,6 @@
 # JointJS Directed Graph Layout with Fixed Ranks Demo
 
-A small release pipeline laid out with `@joint/layout-directed-graph` and `ranker: 'fixed'`. The application gives every element its rank (`exportElement()` returns it as `rank`) and the layout only orders and positions the elements within the ranks. The demo shows a cluster, an empty rank (resize it with `emptyRankSize`), a backward link (routed through the ranks) and a link within one rank (left out of the layout).
+A small release pipeline laid out with `@joint/layout-directed-graph` and `ranker: 'fixed'`. The application gives every element its rank (`exportElement()` returns it as `rank`) and the layout only orders and positions the elements within the ranks. The demo shows a cluster, an empty rank (resize it with `emptyRankSize`), a backward link (routed through the ranks) and a link within one rank (left out of the layout). The swimlanes behind the diagram are drawn from the `ranks` that `layout()` returns.
 
 ## Setup
 

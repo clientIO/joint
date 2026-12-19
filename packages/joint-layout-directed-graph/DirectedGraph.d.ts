@@ -83,12 +83,32 @@ export namespace DirectedGraph {
         [key: string]: any;
     }
 
+    interface Rank {
+        /**
+         * The number of the rank. With the `fixed` ranker, it is the rank given by the application.
+         * With the other rankers, the ranks are numbered from 0 in the rank direction.
+         */
+        rank: number;
+        /** The start of the rank along the rank axis (`x` for `LR` and `RL`, `y` for `TB` and `BT`). */
+        start: number;
+        /** The end of the rank along the rank axis. */
+        end: number;
+        /** Whether there is no element in the rank (the `fixed` ranker only). */
+        empty: boolean;
+    }
+
     interface FromGraphLibOptions extends ImportOptions {
         graph?: dia.Graph;
         [key: string]: any;
     }
 
-    export function layout(graph: dia.Graph | dia.Cell[], opt?: LayoutOptions): g.Rect;
+    /**
+     * Lays out the graph and returns its bounding box. The returned rectangle also has
+     * the `ranks` of the layout on it, from the first to the last rank. They cover the
+     * bounding box along the rank axis without gaps: the border between two neighboring
+     * ranks is in the middle of the gap between their elements.
+     */
+    export function layout(graph: dia.Graph | dia.Cell[], opt?: LayoutOptions): g.Rect & { ranks: Rank[] };
 
     export function toGraphLib(graph: dia.Graph, opt?: ToGraphLibOptions): GLibGraph;
 
