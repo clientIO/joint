@@ -1269,43 +1269,6 @@ QUnit.module('DirectedGraph', function(hooks) {
             });
         });
 
-        QUnit.test('should make an empty rank as large as the gap between two ranks', function(assert) {
-
-            const cells = (lastRank) => [
-                createElement('a', 0),
-                createElement('cluster', undefined, { embeds: ['b'] }),
-                createElement('b', 1, { parent: 'cluster' }),
-                createElement('c', 2),
-                createElement('d', lastRank),
-                createLink('ab', 'a', 'b'),
-                createLink('bc', 'b', 'c'),
-                createLink('cd', 'c', 'd')
-            ];
-            const gap = (id1, id2) => graph.getCell(id2).getBBox().x - graph.getCell(id1).getBBox().topRight().x;
-
-            graph.resetCells(cells(3));
-            layout({ rankSep: 40, clusterPadding: 'default' });
-            const gapSize = gap('c', 'd');
-            // The cluster makes the gaps larger than `rankSep`.
-            assert.ok(gapSize > 40);
-            assert.equal(gap('a', 'b'), gapSize);
-            assert.equal(gap('b', 'c'), gapSize);
-
-            [undefined, 25].forEach((emptyRankSize) => {
-                graph.resetCells(cells(4));
-                const { ranks } = layout({ rankSep: 40, clusterPadding: 'default', emptyRankSize });
-                const laneSize = gapSize + (emptyRankSize || 0);
-                assert.equal(gap('c', 'd'), gapSize + laneSize, `emptyRankSize: ${emptyRankSize}`);
-                assert.equal(gap('a', 'b'), gapSize);
-                const emptyRank = ranks[3];
-                assert.deepEqual([emptyRank.rank, emptyRank.empty], [3, true]);
-                assert.equal(emptyRank.end - emptyRank.start, laneSize, `emptyRankSize: ${emptyRankSize}`);
-                // The borders of the empty rank are in the middle of the gaps.
-                assert.equal(emptyRank.start, graph.getCell('c').getBBox().topRight().x + gapSize / 2);
-                assert.equal(emptyRank.end, graph.getCell('d').getBBox().x - gapSize / 2);
-            });
-        });
-
         QUnit.test('should return the `ranks` when there is no room between the ranks', function(assert) {
 
             ['TB', 'BT', 'LR', 'RL'].forEach((rankDir) => {

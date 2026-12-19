@@ -36,7 +36,7 @@ function getNodeRanks(glGraph) {
 // with its `start` and `end` along the rank axis. The ranks cover the `bbox` without gaps:
 // the border between two neighboring ranks is in the middle of the gap between their nodes.
 // `nodeRanks` maps the (non-cluster) nodes to their ranks. An empty rank between two of
-// them (the `fixed` ranker only) is `emptyRankSize` larger than the gap between two ranks.
+// them (the `fixed` ranker only) is `emptyRankSize` large.
 function getRanks(glGraph, bbox, nodeRanks, emptyRankSize) {
 
     const rankDir = (glGraph.graph().rankdir || 'TB').toUpperCase();
@@ -57,23 +57,21 @@ function getRanks(glGraph, bbox, nodeRanks, emptyRankSize) {
             ranks.push({ rank, start, end, empty: false });
             return;
         }
-        // Every rank is separated from the next one by the same gap. An empty rank
-        // is `emptyRankSize` large and the border of a rank is in the middle of a gap.
+        // The two ranks share the gap left by the empty ranks between them.
         const emptyRankCount = Math.abs(nextExtent.rank - rank) - 1;
-        const gapSize = (nextExtent.start - extent.end - emptyRankCount * emptyRankSize) / (emptyRankCount + 1);
-        const end = extent.end + gapSize / 2;
+        const emptyRanksSize = emptyRankCount * emptyRankSize;
+        const end = (extent.end + nextExtent.start - emptyRanksSize) / 2;
         ranks.push({ rank, start, end, empty: false });
         const rankStep = Math.sign(nextExtent.rank - rank);
-        const laneSize = gapSize + emptyRankSize;
         for (let i = 1; i <= emptyRankCount; i++) {
             ranks.push({
                 rank: rank + i * rankStep,
-                start: end + (i - 1) * laneSize,
-                end: end + i * laneSize,
+                start: end + (i - 1) * emptyRankSize,
+                end: end + i * emptyRankSize,
                 empty: true
             });
         }
-        start = end + emptyRankCount * laneSize;
+        start = end + emptyRanksSize;
     });
 
     return ranks.sort((a, b) => a.rank - b.rank);

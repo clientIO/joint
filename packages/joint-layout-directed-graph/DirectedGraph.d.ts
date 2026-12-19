@@ -51,8 +51,7 @@ export namespace DirectedGraph {
         /**
          * The extra size (along the rank direction) of every empty rank
          * between the first and the last rank. Used by the `fixed` ranker only.
-         * Without it, an empty rank is as large as the gap between two ranks
-         * (`rankSep`, or more when there are clusters or link labels between them).
+         * Without it, an empty rank is as large as `rankSep`.
          */
         emptyRankSize?: number;
         nodeSep?: number;
