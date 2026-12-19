@@ -2,6 +2,8 @@ import { util } from '@joint/core';
 
 // The `ranksep` dagre uses when none is given.
 const DAGRE_RANK_SEP = 50;
+// The `rankdir` dagre uses when none is given.
+export const DAGRE_RANK_DIR = 'TB';
 
 // Prepares the graphlib graph for the `fixed` ranker (before the dagre layout):
 // - takes the rank of every non-cluster node from its label (missing = 0),
@@ -25,7 +27,7 @@ export function prepareFixedRanks(glGraph) {
     const layoutRanks = new Map();
     ranks.forEach((rank, nodeId) => layoutRanks.set(nodeId, layoutRankByRank.get(rank)));
 
-    const sameRankLinkIds = [];
+    const sameRankEdges = [];
     const reversedEdges = [];
     glGraph.edges().forEach((edge) => {
         const { v: sourceId, w: targetId, name } = edge;
@@ -35,8 +37,8 @@ export function prepareFixedRanks(glGraph) {
         const targetRank = ranks.get(targetId);
         if (sourceRank === undefined || targetRank === undefined) return;
         if (sourceRank === targetRank) {
+            sameRankEdges.push({ edge, label: glGraph.edge(edge) });
             glGraph.removeEdge(edge);
-            sameRankLinkIds.push(name);
         } else if (sourceRank > targetRank) {
             const label = glGraph.edge(edge);
             glGraph.removeEdge(edge);
@@ -45,7 +47,7 @@ export function prepareFixedRanks(glGraph) {
         }
     });
 
-    return { ranks, sameRankLinkIds, reversedEdges, ranker: createFixedRanker(layoutRanks) };
+    return { ranks, sameRankEdges, reversedEdges, ranker: createFixedRanker(layoutRanks) };
 }
 
 // Whether the coordinates along the rank axis decrease with the rank.
@@ -87,6 +89,15 @@ function restoreReversedEdges(glGraph, reversedEdges) {
     reversedEdges.forEach((edge) => {
         const label = glGraph.edge(edge);
         if (label.points) label.points.reverse();
+    });
+}
+
+// Puts back the edges within one rank. They were not laid out, so they have no points
+// (the vertices of their links are reset when the edges are imported).
+function restoreSameRankEdges(glGraph, sameRankEdges) {
+
+    sameRankEdges.forEach(({ edge, label }) => {
+        glGraph.setEdge(edge, { ...label, points: [] });
     });
 }
 
@@ -227,15 +238,17 @@ function createFixedRanker(ranks) {
 
 // Finishes the dagre layout for the `fixed` ranker:
 // - flips the reversed edges back,
-// - adds the room for the empty ranks.
+// - adds the room for the empty ranks,
+// - puts back the edges within one rank.
 // Returns the size of an empty rank (along the rank axis).
 export function finishFixedRanks(glGraph, fixedRanks, opt) {
 
     restoreReversedEdges(glGraph, fixedRanks.reversedEdges);
     const rankSep = util.isNumber(opt.rankSep) ? opt.rankSep : DAGRE_RANK_SEP;
     const emptyRankSize = (Number.isFinite(opt.emptyRankSize) && opt.emptyRankSize > 0) ? opt.emptyRankSize : 0;
-    const rankDir = (opt.rankDir || 'TB').toUpperCase();
+    const rankDir = (opt.rankDir || DAGRE_RANK_DIR).toUpperCase();
     const size = rankSep + emptyRankSize;
     addEmptyRanks(glGraph, fixedRanks.ranks, size, rankDir);
+    restoreSameRankEdges(glGraph, fixedRanks.sameRankEdges);
     return size;
 }

@@ -1,7 +1,7 @@
 import * as dagreUtil from '@dagrejs/dagre';
 import * as graphlibUtil from '@dagrejs/graphlib';
 import { util, g, dia } from '@joint/core';
-import { prepareFixedRanks, finishFixedRanks, getRankExtents } from './fixedRanker.mjs';
+import { prepareFixedRanks, finishFixedRanks, getRankExtents, DAGRE_RANK_DIR } from './fixedRanker.mjs';
 
 // A cluster is ranked by its children, so its own rank is never passed to dagre.
 function removeClusterRanks(glGraph) {
@@ -39,7 +39,7 @@ function getNodeRanks(glGraph) {
 // them (the `fixed` ranker only) is `emptyRankSize` large.
 function getRanks(glGraph, bbox, nodeRanks, emptyRankSize) {
 
-    const rankDir = (glGraph.graph().rankdir || 'TB').toUpperCase();
+    const rankDir = (glGraph.graph().rankdir || DAGRE_RANK_DIR).toUpperCase();
     const horizontal = (rankDir === 'LR' || rankDir === 'RL');
     const axis = horizontal ? 'x' : 'y';
     const dimension = horizontal ? 'width' : 'height';
@@ -282,18 +282,6 @@ export const DirectedGraph = {
 
         // Wrap all graph changes into a batch.
         graph.startBatch('layout');
-
-        if (fixedRanks && (opt.setVertices || opt.setLinkVertices)) {
-            // Links within one rank are not laid out, so they have no route.
-            fixedRanks.sameRankLinkIds.forEach((linkId) => {
-                const link = graph.getCell(linkId);
-                if (util.isFunction(opt.setVertices)) {
-                    opt.setVertices(link, []);
-                } else {
-                    link.set('vertices', []);
-                }
-            });
-        }
 
         DirectedGraph.fromGraphLib(glGraph, {
             importNode: this.importElement,
