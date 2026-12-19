@@ -1,8 +1,3 @@
-import { util } from '@joint/core';
-
-// The `ranksep` dagre uses when none is given.
-const DAGRE_RANK_SEP = 50;
-
 // Prepares the graphlib graph for the `fixed` ranker (before the dagre layout):
 // - takes the rank of every non-cluster node from its label (missing = 0),
 // - numbers the used ranks from 0 without gaps for dagre (the empty ranks are added after the layout),
@@ -91,10 +86,11 @@ function restoreReversedEdges(glGraph, reversedEdges) {
 }
 
 // Dagre lays out the used ranks only. Moves the nodes, the edge points and the edge labels
-// along the rank axis so that every empty rank between two used ranks gets `size` of room.
+// along the rank axis so that every empty rank between two used ranks gets the room
+// of the gap between the two ranks and `emptyRankSize`.
 // An edge point or label between two ranks is moved proportionally. A node side between
 // two ranks (the border of a cluster) keeps its distance to the nearest rank inside the node.
-function addEmptyRanks(glGraph, ranks, size, rankDir) {
+function addEmptyRanks(glGraph, ranks, emptyRankSize, rankDir) {
 
     const horizontal = (rankDir === 'LR' || rankDir === 'RL');
     const axis = horizontal ? 'x' : 'y';
@@ -111,7 +107,9 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
         const previous = sortedExtents[index - 1];
         const emptyRankCount = previous ? Math.abs(extent.rank - previous.rank) - 1 : 0;
         if (emptyRankCount > 0) {
-            const delta = emptyRankCount * size;
+            // An empty rank is separated from the next rank as the two ranks are now.
+            const gapSize = extent.start - previous.end;
+            const delta = emptyRankCount * (gapSize + emptyRankSize);
             gaps.push({ start: previous.end, end: extent.start, delta });
             totalDelta += delta;
         }
@@ -228,14 +226,12 @@ function createFixedRanker(ranks) {
 // Finishes the dagre layout for the `fixed` ranker:
 // - flips the reversed edges back,
 // - adds the room for the empty ranks.
-// Returns the size of an empty rank (along the rank axis).
+// Returns the size added to every empty rank (along the rank axis).
 export function finishFixedRanks(glGraph, fixedRanks, opt) {
 
     restoreReversedEdges(glGraph, fixedRanks.reversedEdges);
-    const rankSep = util.isNumber(opt.rankSep) ? opt.rankSep : DAGRE_RANK_SEP;
     const emptyRankSize = (Number.isFinite(opt.emptyRankSize) && opt.emptyRankSize > 0) ? opt.emptyRankSize : 0;
     const rankDir = (opt.rankDir || 'TB').toUpperCase();
-    const size = rankSep + emptyRankSize;
-    addEmptyRanks(glGraph, fixedRanks.ranks, size, rankDir);
-    return size;
+    addEmptyRanks(glGraph, fixedRanks.ranks, emptyRankSize, rankDir);
+    return emptyRankSize;
 }

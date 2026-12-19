@@ -187,7 +187,7 @@ function layout() {
     const { ranks } = DirectedGraph.layout(graph, {
         ranker: 'fixed',
         rankDir,
-        // Without it, an empty rank is as large as `rankSep`.
+        // Without it, an empty rank is as large as the gap between two ranks.
         emptyRankSize,
         rankSep: 60,
         nodeSep: 30,
