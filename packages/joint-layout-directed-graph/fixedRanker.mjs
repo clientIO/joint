@@ -2,8 +2,28 @@ import { util } from '@joint/core';
 
 // The `ranksep` dagre uses when none is given.
 const DAGRE_RANK_SEP = 50;
-// The `rankdir` dagre uses when none is given.
-export const DAGRE_RANK_DIR = 'TB';
+
+// Numbers the ranks of the nodes from 0 without gaps, in the order of the ranks.
+export function compactRanks(ranks) {
+
+    const usedRanks = Array.from(new Set(ranks.values())).sort((a, b) => a - b);
+    const indexByRank = new Map(usedRanks.map((rank, index) => [rank, index]));
+    const result = new Map();
+    ranks.forEach((rank, nodeId) => result.set(nodeId, indexByRank.get(rank)));
+    return result;
+}
+
+// The coordinate and the dimension of a node along the rank axis,
+// and whether the coordinates decrease with the rank.
+export function getRankAxis(rankDir) {
+
+    const horizontal = (rankDir === 'LR' || rankDir === 'RL');
+    return {
+        axis: horizontal ? 'x' : 'y',
+        dimension: horizontal ? 'width' : 'height',
+        reversed: (rankDir === 'BT' || rankDir === 'RL')
+    };
+}
 
 // Prepares the graphlib graph for the `fixed` ranker (before the dagre layout):
 // - takes the rank of every non-cluster node from its label (missing = 0),
@@ -22,11 +42,6 @@ export function prepareFixedRanks(glGraph) {
         ranks.set(nodeId, Number.isFinite(rank) ? Math.round(rank) : 0);
     });
 
-    const usedRanks = Array.from(new Set(ranks.values())).sort((a, b) => a - b);
-    const layoutRankByRank = new Map(usedRanks.map((rank, index) => [rank, index]));
-    const layoutRanks = new Map();
-    ranks.forEach((rank, nodeId) => layoutRanks.set(nodeId, layoutRankByRank.get(rank)));
-
     const sameRankEdges = [];
     const reversedEdges = [];
     glGraph.edges().forEach((edge) => {
@@ -37,7 +52,7 @@ export function prepareFixedRanks(glGraph) {
         const targetRank = ranks.get(targetId);
         if (sourceRank === undefined || targetRank === undefined) return;
         if (sourceRank === targetRank) {
-            sameRankEdges.push({ edge, label: glGraph.edge(edge) });
+            sameRankEdges.push(edge);
             glGraph.removeEdge(edge);
         } else if (sourceRank > targetRank) {
             const label = glGraph.edge(edge);
@@ -47,23 +62,14 @@ export function prepareFixedRanks(glGraph) {
         }
     });
 
-    return { ranks, sameRankEdges, reversedEdges, ranker: createFixedRanker(layoutRanks) };
-}
-
-// Whether the coordinates along the rank axis decrease with the rank.
-export function isReversedRankDir(rankDir) {
-
-    return (rankDir === 'BT' || rankDir === 'RL');
+    return { ranks, sameRankEdges, reversedEdges, ranker: createFixedRanker(compactRanks(ranks)) };
 }
 
 // The extent of every rank along the rank axis, in the order along the axis.
 // `ranks` maps the (non-cluster) nodes to their ranks.
 export function getRankExtents(glGraph, ranks, rankDir) {
 
-    const horizontal = (rankDir === 'LR' || rankDir === 'RL');
-    const axis = horizontal ? 'x' : 'y';
-    const dimension = horizontal ? 'width' : 'height';
-
+    const { axis, dimension, reversed } = getRankAxis(rankDir);
     const extents = new Map();
     ranks.forEach((rank, nodeId) => {
         const node = glGraph.node(nodeId);
@@ -79,7 +85,7 @@ export function getRankExtents(glGraph, ranks, rankDir) {
     });
     // Sorted by the rank, not by the position: two ranks can start at the same
     // coordinate (a rank of elements without a size and no room between the ranks).
-    const direction = isReversedRankDir(rankDir) ? -1 : 1;
+    const direction = reversed ? -1 : 1;
     return Array.from(extents.values()).sort((a, b) => direction * (a.rank - b.rank));
 }
 
@@ -96,9 +102,7 @@ function restoreReversedEdges(glGraph, reversedEdges) {
 // (the vertices of their links are reset when the edges are imported).
 function restoreSameRankEdges(glGraph, sameRankEdges) {
 
-    sameRankEdges.forEach(({ edge, label }) => {
-        glGraph.setEdge(edge, { ...label, points: [] });
-    });
+    sameRankEdges.forEach((edge) => glGraph.setEdge(edge, { points: [] }));
 }
 
 // Dagre lays out the used ranks only. Moves the nodes, the edge points and the edge labels
@@ -107,9 +111,7 @@ function restoreSameRankEdges(glGraph, sameRankEdges) {
 // two ranks (the border of a cluster) keeps its distance to the nearest rank inside the node.
 function addEmptyRanks(glGraph, ranks, size, rankDir) {
 
-    const horizontal = (rankDir === 'LR' || rankDir === 'RL');
-    const axis = horizontal ? 'x' : 'y';
-    const dimension = horizontal ? 'width' : 'height';
+    const { axis, dimension } = getRankAxis(rankDir);
 
     // The gaps between the neighboring ranks (in the order along the axis)
     // with the empty ranks between them.
@@ -130,25 +132,23 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
     });
     if (gaps.length === 0) return;
 
-    // `ratio` is the part of the gap delta applied to a coordinate inside the gap
-    // (or at a gap without a size, where the ranks before and after it meet).
-    const move = (coordinate, ratio) => {
+    // Moves a coordinate of an edge. Inside a gap, it is moved proportionally
+    // (to the middle of the room at a gap without a size, where two ranks meet).
+    const move = (coordinate) => {
         let offset = 0;
-        for (const gap of gaps) {
-            const { start, end, delta } = gap;
+        for (const { start, end, delta } of gaps) {
             if (coordinate > end || (coordinate === end && end > start)) {
                 offset += delta;
                 continue;
             }
-            if (coordinate > start || (coordinate === start && start === end)) {
-                offset += delta * ratio(coordinate, gap);
+            if (coordinate > start) {
+                offset += delta * ((coordinate - start) / (end - start));
+            } else if (coordinate === start && start === end) {
+                offset += delta / 2;
             }
             break;
         }
         return coordinate + offset;
-    };
-    const proportionalRatio = (coordinate, { start, end }) => {
-        return (end > start) ? (coordinate - start) / (end - start) : 0.5;
     };
 
     // The smallest and the largest offset of the ranks inside a node:
@@ -178,11 +178,11 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
         const label = glGraph.edge(edge);
         if (label.points) {
             label.points.forEach((point) => {
-                point[axis] = move(point[axis], proportionalRatio);
+                point[axis] = move(point[axis]);
             });
         }
         if (axis in label) {
-            label[axis] = move(label[axis], proportionalRatio);
+            label[axis] = move(label[axis]);
         }
     });
 
@@ -241,12 +241,11 @@ function createFixedRanker(ranks) {
 // - adds the room for the empty ranks,
 // - puts back the edges within one rank.
 // Returns the size of an empty rank (along the rank axis).
-export function finishFixedRanks(glGraph, fixedRanks, opt) {
+export function finishFixedRanks(glGraph, fixedRanks, opt, rankDir) {
 
     restoreReversedEdges(glGraph, fixedRanks.reversedEdges);
     const rankSep = util.isNumber(opt.rankSep) ? opt.rankSep : DAGRE_RANK_SEP;
     const emptyRankSize = (Number.isFinite(opt.emptyRankSize) && opt.emptyRankSize > 0) ? opt.emptyRankSize : 0;
-    const rankDir = (opt.rankDir || DAGRE_RANK_DIR).toUpperCase();
     const size = rankSep + emptyRankSize;
     addEmptyRanks(glGraph, fixedRanks.ranks, size, rankDir);
     restoreSameRankEdges(glGraph, fixedRanks.sameRankEdges);
