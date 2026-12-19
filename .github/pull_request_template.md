@@ -22,3 +22,10 @@ Clearly and concisely describe your changes in detail.
 Why is this change required? What problem does it solve? If applicable, describe the new features the solution brings.
 
 ### Screenshots (if appropriate):
+
+## Authorship
+
+<!-- Keep one of the three. -->
+AI assistance: none / assisted / written by a coding agent
+
+- [ ] I have read every line of this change and can explain it
