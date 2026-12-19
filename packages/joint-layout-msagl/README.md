@@ -317,6 +317,6 @@ If `getLabelSize` returns `undefined` for a cell, no space is reserved for its l
 
 ## 📄 License
 
-[Mozilla Public License 2.0](https://www.mozilla.org/en-US/MPL/2.0/)
+[MIT License](https://github.com/clientIO/joint/blob/master/packages/joint-layout-msagl/LICENSE)
 
 Copyright © 2013-2026 client IO

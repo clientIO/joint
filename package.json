@@ -7,7 +7,7 @@
     "name": "client IO",
     "url": "https://client.io"
   },
-  "license": "MPL-2.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dist": "yarn workspaces foreach --all -tvv run dist",
