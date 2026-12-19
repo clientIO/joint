@@ -39,12 +39,12 @@ function getNodeRanks(glGraph) {
 // them (the `fixed` ranker only) is `emptyRankSize` large.
 function getRanks(glGraph, bbox, nodeRanks, emptyRankSize) {
 
-    const { rankdir = 'TB' } = glGraph.graph();
-    const horizontal = ['LR', 'RL'].includes(rankdir.toUpperCase());
+    const rankDir = (glGraph.graph().rankdir || 'TB').toUpperCase();
+    const horizontal = (rankDir === 'LR' || rankDir === 'RL');
     const axis = horizontal ? 'x' : 'y';
     const dimension = horizontal ? 'width' : 'height';
 
-    const extents = getRankExtents(glGraph, nodeRanks, axis, dimension);
+    const extents = getRankExtents(glGraph, nodeRanks, rankDir);
     if (extents.length === 0) return [];
 
     const ranks = [];

@@ -48,9 +48,19 @@ export function prepareFixedRanks(glGraph) {
     return { ranks, sameRankLinkIds, reversedEdges, ranker: createFixedRanker(layoutRanks) };
 }
 
+// Whether the coordinates along the rank axis decrease with the rank.
+export function isReversedRankDir(rankDir) {
+
+    return (rankDir === 'BT' || rankDir === 'RL');
+}
+
 // The extent of every rank along the rank axis, in the order along the axis.
 // `ranks` maps the (non-cluster) nodes to their ranks.
-export function getRankExtents(glGraph, ranks, axis, dimension) {
+export function getRankExtents(glGraph, ranks, rankDir) {
+
+    const horizontal = (rankDir === 'LR' || rankDir === 'RL');
+    const axis = horizontal ? 'x' : 'y';
+    const dimension = horizontal ? 'width' : 'height';
 
     const extents = new Map();
     ranks.forEach((rank, nodeId) => {
@@ -65,7 +75,10 @@ export function getRankExtents(glGraph, ranks, axis, dimension) {
             extents.set(rank, { rank, start, end });
         }
     });
-    return Array.from(extents.values()).sort((a, b) => a.start - b.start);
+    // Sorted by the rank, not by the position: two ranks can start at the same
+    // coordinate (a rank of elements without a size and no room between the ranks).
+    const direction = isReversedRankDir(rankDir) ? -1 : 1;
+    return Array.from(extents.values()).sort((a, b) => direction * (a.rank - b.rank));
 }
 
 // Flips the points of the reversed edges back to go from the source to the target.
@@ -89,46 +102,65 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
 
     // The gaps between the neighboring ranks (in the order along the axis)
     // with the empty ranks between them.
-    const sortedExtents = getRankExtents(glGraph, ranks, axis, dimension);
+    const sortedExtents = getRankExtents(glGraph, ranks, rankDir);
     const gaps = [];
+    // How far the nodes of a rank are moved.
+    const rankOffsets = new Map();
     let totalDelta = 0;
-    for (let i = 1; i < sortedExtents.length; i++) {
-        const previous = sortedExtents[i - 1];
-        const next = sortedExtents[i];
-        const emptyRankCount = Math.abs(next.rank - previous.rank) - 1;
-        if (emptyRankCount === 0) continue;
-        const delta = emptyRankCount * size;
-        gaps.push({ start: previous.end, end: next.start, delta });
-        totalDelta += delta;
-    }
+    sortedExtents.forEach((extent, index) => {
+        const previous = sortedExtents[index - 1];
+        const emptyRankCount = previous ? Math.abs(extent.rank - previous.rank) - 1 : 0;
+        if (emptyRankCount > 0) {
+            const delta = emptyRankCount * size;
+            gaps.push({ start: previous.end, end: extent.start, delta });
+            totalDelta += delta;
+        }
+        rankOffsets.set(extent.rank, totalDelta);
+    });
     if (gaps.length === 0) return;
 
-    // `ratio` is the part of the gap delta applied to a coordinate inside the gap.
+    // `ratio` is the part of the gap delta applied to a coordinate inside the gap
+    // (or at a gap without a size, where the ranks before and after it meet).
     const move = (coordinate, ratio) => {
         let offset = 0;
         for (const gap of gaps) {
-            if (coordinate >= gap.end) {
-                offset += gap.delta;
-            } else {
-                if (coordinate > gap.start) {
-                    offset += gap.delta * ratio(coordinate, gap);
-                }
-                break;
+            const { start, end, delta } = gap;
+            if (coordinate > end || (coordinate === end && end > start)) {
+                offset += delta;
+                continue;
             }
+            if (coordinate > start || (coordinate === start && start === end)) {
+                offset += delta * ratio(coordinate, gap);
+            }
+            break;
         }
         return coordinate + offset;
     };
-    const proportionalRatio = (coordinate, gap) => (coordinate - gap.start) / (gap.end - gap.start);
-    const nextRankRatio = () => 1;
-    const previousRankRatio = () => 0;
+    const proportionalRatio = (coordinate, { start, end }) => {
+        return (end > start) ? (coordinate - start) / (end - start) : 0.5;
+    };
+
+    // The smallest and the largest offset of the ranks inside a node:
+    // how far its side at the start and its side at the end of the axis are moved.
+    const getOffsets = (nodeId) => {
+        if (ranks.has(nodeId)) {
+            // A node is moved with its rank.
+            const offset = rankOffsets.get(ranks.get(nodeId));
+            return [offset, offset];
+        }
+        // A cluster can span several ranks. Each of its sides is moved with
+        // the nearest rank inside the cluster.
+        return glGraph.children(nodeId).map(getOffsets).reduce((offsets, childOffsets) => [
+            Math.min(offsets[0], childOffsets[0]),
+            Math.max(offsets[1], childOffsets[1])
+        ]);
+    };
 
     glGraph.nodes().forEach((nodeId) => {
         const node = glGraph.node(nodeId);
-        // A cluster can span several ranks, so both of its sides are moved.
-        const start = move(node[axis] - node[dimension] / 2, nextRankRatio);
-        const end = move(node[axis] + node[dimension] / 2, previousRankRatio);
-        node[axis] = (start + end) / 2;
-        node[dimension] = end - start;
+        const [startOffset, endOffset] = getOffsets(nodeId);
+        node[axis] += (startOffset + endOffset) / 2;
+        node[dimension] += endOffset - startOffset;
     });
 
     glGraph.edges().forEach((edge) => {

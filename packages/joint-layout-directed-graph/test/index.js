@@ -1269,6 +1269,55 @@ QUnit.module('DirectedGraph', function(hooks) {
             });
         });
 
+        QUnit.test('should return the `ranks` when there is no room between the ranks', function(assert) {
+
+            ['TB', 'BT', 'LR', 'RL'].forEach((rankDir) => {
+
+                graph.resetCells([
+                    createElement('a', -2),
+                    createElement('b', 3),
+                    createElement('c', 10)
+                ]);
+
+                const { ranks } = layout({ rankDir, rankSep: 0, emptyRankSize: 30 });
+
+                const horizontal = (rankDir === 'LR' || rankDir === 'RL');
+                const axis = horizontal ? 'x' : 'y';
+                const dimension = horizontal ? 'width' : 'height';
+                assert.equal(ranks.length, 13, rankDir);
+                ranks.forEach(({ rank, start, end, empty }) => {
+                    const element = graph.getElements().find((el) => el.get('rank') === rank);
+                    assert.equal(empty, !element, `${rankDir} ${rank}`);
+                    if (!element) {
+                        assert.equal(end - start, 30, `${rankDir} ${rank}`);
+                        return;
+                    }
+                    // The rank is exactly as large as its element, which keeps its size.
+                    const elementBBox = element.getBBox();
+                    assert.equal(elementBBox[dimension], horizontal ? 40 : 20, `${rankDir} ${rank}`);
+                    assert.equal(start, elementBBox[axis], `${rankDir} ${rank}`);
+                    assert.equal(end, elementBBox[axis] + elementBBox[dimension], `${rankDir} ${rank}`);
+                });
+            });
+        });
+
+        QUnit.test('should return the `ranks` of the elements without a size', function(assert) {
+
+            graph.resetCells([
+                createElement('a', 0),
+                createElement('c', 2),
+                createElement('b', 1, { size: { width: 0, height: 0 }})
+            ]);
+
+            const { ranks } = layout({ rankSep: 0 });
+
+            assert.deepEqual(ranks, [
+                { rank: 0, start: 0, end: 40, empty: false },
+                { rank: 1, start: 40, end: 40, empty: false },
+                { rank: 2, start: 40, end: 80, empty: false }
+            ]);
+        });
+
         QUnit.test('should return the `ranks` of the elements embedded in a cluster', function(assert) {
 
             graph.resetCells([
@@ -1286,6 +1335,11 @@ QUnit.module('DirectedGraph', function(hooks) {
             assert.deepEqual(ranks.map(({ rank, empty }) => [rank, empty]), [[0, false], [1, false], [2, false]]);
             assert.equal(ranks[0].start, bbox.x);
             assert.equal(ranks[2].end, bbox.x + bbox.width);
+            ['a', 'b', 'c'].forEach((id, index) => {
+                const { start, end } = ranks[index];
+                const elementBBox = graph.getCell(id).getBBox();
+                assert.ok(start <= elementBBox.x && elementBBox.x + elementBBox.width <= end, id);
+            });
         });
     });
 

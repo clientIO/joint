@@ -107,6 +107,8 @@ export namespace DirectedGraph {
      * the `ranks` of the layout on it, from the first to the last rank. They cover the
      * bounding box along the rank axis without gaps: the border between two neighboring
      * ranks is in the middle of the gap between their elements.
+     * With the `fixed` ranker, there is one item for every rank between the first and
+     * the last one (the empty ranks too), so the array grows with the span of the ranks.
      */
     export function layout(graph: dia.Graph | dia.Cell[], opt?: LayoutOptions): g.Rect & { ranks: Rank[] };
 
