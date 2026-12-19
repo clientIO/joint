@@ -1545,6 +1545,59 @@ QUnit.module('vectorizer', function(hooks) {
         });
     });
 
+    QUnit.module('createSlicePathData()', function() {
+
+        // round all numbers in a path data string, so that e.g. `Math.cos(Math.PI / 2)` is 0
+        function roundPathData(pathData) {
+            return pathData.replace(/-?\d+(\.\d+)?(e-?\d+)?/g, function(number) {
+                return String(Math.round(number * 100) / 100 + 0);
+            });
+        }
+
+        QUnit.test('full circle', function(assert) {
+            var disc = 'M0,10A10,10 0 1,1 0,-10A10,10 0 1,1 0,10Z';
+            assert.equal(V.createSlicePathData(0, 10, 0, 2 * Math.PI), disc);
+            assert.equal(V.createSlicePathData(0, 10, 1, 1 + 3 * Math.PI), disc, 'more than a full turn');
+        });
+
+        QUnit.test('full circle with an inner radius', function(assert) {
+            assert.equal(
+                V.createSlicePathData(5, 10, 0, 2 * Math.PI),
+                'M0,10A10,10 0 1,1 0,-10A10,10 0 1,1 0,10M0,5A5,5 0 1,0 0,-5A5,5 0 1,0 0,5Z'
+            );
+        });
+
+        QUnit.test('slice', function(assert) {
+            assert.equal(
+                roundPathData(V.createSlicePathData(0, 10, 0, Math.PI / 2)),
+                'M10,0A10,10 0 0,1 0,10L0,0Z'
+            );
+        });
+
+        QUnit.test('slice with an inner radius', function(assert) {
+            assert.equal(
+                roundPathData(V.createSlicePathData(5, 10, 0, Math.PI / 2)),
+                'M10,0A10,10 0 0,1 0,10L0,5A5,5 0 0,0 5,0Z'
+            );
+        });
+
+        QUnit.test('slice larger than a half circle', function(assert) {
+            assert.equal(
+                roundPathData(V.createSlicePathData(0, 10, 0, 3 * Math.PI / 2)),
+                'M10,0A10,10 0 1,1 0,-10L0,0Z'
+            );
+            assert.equal(
+                roundPathData(V.createSlicePathData(5, 10, 0, 3 * Math.PI / 2)),
+                'M10,0A10,10 0 1,1 0,-10L0,-5A5,5 0 1,0 5,0Z'
+            );
+        });
+
+        QUnit.test('swapped angles', function(assert) {
+            assert.equal(V.createSlicePathData(5, 10, 2, 1), V.createSlicePathData(5, 10, 1, 2));
+            assert.equal(V.createSlicePathData(5, 10, 2 * Math.PI, 0), V.createSlicePathData(5, 10, 0, 2 * Math.PI));
+        });
+    });
+
     QUnit.module('className', function() {
 
         QUnit.test('addClass()', function(assert) {

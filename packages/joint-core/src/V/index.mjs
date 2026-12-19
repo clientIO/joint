@@ -1800,46 +1800,42 @@ const V = (function() {
         return ret;
     };
 
-    // Inspired by d3.js https://github.com/mbostock/d3/blob/master/src/svg/arc.js
-    // Copyright (c) 2010-2016, Michael Bostock. All rights reserved.
-    // Licensed under the BSD license - see the THIRD-PARTY-NOTICES file of this package.
+    // Create the path data of a slice of a disc (a pie slice), or of a slice of a ring
+    // when the inner radius is not zero (a donut slice).
+    // The center is at the origin. The angles are in radians and grow clockwise from the x-axis.
     V.createSlicePathData = function(innerRadius, outerRadius, startAngle, endAngle) {
 
-        var svgArcMax = 2 * PI - 1e-6;
-        var r0 = innerRadius;
-        var r1 = outerRadius;
-        var a0 = startAngle;
-        var a1 = endAngle;
-        var da = (a1 < a0 && (da = a0, a0 = a1, a1 = da), a1 - a0);
-        var df = da < PI ? '0' : '1';
-        var c0 = cos(a0);
-        var s0 = sin(a0);
-        var c1 = cos(a1);
-        var s1 = sin(a1);
+        const arc = (radius, largeArc, clockwise, x, y) => {
+            return `A${radius},${radius} 0 ${largeArc},${clockwise} ${x},${y}`;
+        };
 
-        return (da >= svgArcMax)
-            ? (r0
-                ? 'M0,' + r1
-                + 'A' + r1 + ',' + r1 + ' 0 1,1 0,' + (-r1)
-                + 'A' + r1 + ',' + r1 + ' 0 1,1 0,' + r1
-                + 'M0,' + r0
-                + 'A' + r0 + ',' + r0 + ' 0 1,0 0,' + (-r0)
-                + 'A' + r0 + ',' + r0 + ' 0 1,0 0,' + r0
-                + 'Z'
-                : 'M0,' + r1
-                + 'A' + r1 + ',' + r1 + ' 0 1,1 0,' + (-r1)
-                + 'A' + r1 + ',' + r1 + ' 0 1,1 0,' + r1
-                + 'Z')
-            : (r0
-                ? 'M' + r1 * c0 + ',' + r1 * s0
-                + 'A' + r1 + ',' + r1 + ' 0 ' + df + ',1 ' + r1 * c1 + ',' + r1 * s1
-                + 'L' + r0 * c1 + ',' + r0 * s1
-                + 'A' + r0 + ',' + r0 + ' 0 ' + df + ',0 ' + r0 * c0 + ',' + r0 * s0
-                + 'Z'
-                : 'M' + r1 * c0 + ',' + r1 * s0
-                + 'A' + r1 + ',' + r1 + ' 0 ' + df + ',1 ' + r1 * c1 + ',' + r1 * s1
-                + 'L0,0'
-                + 'Z');
+        // The order of the angles does not matter.
+        const [angle1, angle2] = (endAngle < startAngle) ? [endAngle, startAngle] : [startAngle, endAngle];
+        const sweep = angle2 - angle1;
+
+        if (sweep >= 2 * PI - 1e-6) {
+            // An arc that ends where it starts is not rendered, so a circle is made of two halves.
+            const circle = (radius, clockwise) => {
+                return `M0,${radius}` + arc(radius, 1, clockwise, 0, -radius) + arc(radius, 1, clockwise, 0, radius);
+            };
+            // The inner circle runs in the opposite direction, which makes it a hole.
+            return circle(outerRadius, 1) + (innerRadius ? circle(innerRadius, 0) : '') + 'Z';
+        }
+
+        const largeArc = (sweep < PI) ? 0 : 1;
+        const cos1 = cos(angle1);
+        const sin1 = sin(angle1);
+        const cos2 = cos(angle2);
+        const sin2 = sin(angle2);
+
+        // Along the outer arc, then back along the inner arc or through the center.
+        const outerEdge = `M${outerRadius * cos1},${outerRadius * sin1}`
+            + arc(outerRadius, largeArc, 1, outerRadius * cos2, outerRadius * sin2);
+        const innerEdge = innerRadius
+            ? `L${innerRadius * cos2},${innerRadius * sin2}`
+                + arc(innerRadius, largeArc, 0, innerRadius * cos1, innerRadius * sin1)
+            : 'L0,0';
+        return outerEdge + innerEdge + 'Z';
     };
 
     // Merge attributes from object `b` with attributes in object `a`.

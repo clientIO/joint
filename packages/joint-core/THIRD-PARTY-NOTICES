@@ -153,8 +153,7 @@ THE SOFTWARE.
 D3
 https://github.com/d3/d3
 
-`V.createSlicePathData()` (src/V/index.mjs) and `util.format.number()` (src/util/util.mjs)
-are based on D3 3.x.
+`util.format.number()` (src/util/util.mjs) is based on D3 3.x.
 
 Copyright (c) 2010-2016, Michael Bostock
 All rights reserved.
