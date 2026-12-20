@@ -44,12 +44,9 @@ function createOutline(polylines: g.Polyline[]): g.Shape | null {
 
 function createPathGeometry(pathData: unknown): g.Shape | null {
   if (typeof pathData !== 'string') return null;
-  try {
-    const path = new g.Path(V.normalizePathData(pathData));
-    return createOutline(path.toPolylines({ precision: PATH_PRECISION }) ?? []);
-  } catch {
-    return null;
-  }
+  // Path data that cannot be parsed is normalized to an empty path (no outline).
+  const path = new g.Path(V.normalizePathData(pathData));
+  return createOutline(path.toPolylines({ precision: PATH_PRECISION }) ?? []);
 }
 
 /**
