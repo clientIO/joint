@@ -3367,7 +3367,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@dagrejs/dagre@npm:~1.1.4":
+"@dagrejs/dagre@npm:~1.1.8":
   version: 1.1.8
   resolution: "@dagrejs/dagre@npm:1.1.8"
   dependencies:
@@ -5984,7 +5984,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@joint/layout-directed-graph@workspace:packages/joint-layout-directed-graph"
   dependencies:
-    "@dagrejs/dagre": "npm:~1.1.4"
+    "@dagrejs/dagre": "npm:~1.1.8"
     "@dagrejs/graphlib": "npm:~2.2.4"
     "@joint/core": "workspace:~"
     "@joint/eslint-config": "workspace:*"

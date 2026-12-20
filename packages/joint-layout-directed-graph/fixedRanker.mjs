@@ -52,13 +52,13 @@ export function prepareFixedRanks(glGraph) {
         const targetRank = ranks.get(targetId);
         if (sourceRank === undefined || targetRank === undefined) return;
         if (sourceRank === targetRank) {
-            sameRankEdges.push(edge);
+            sameRankEdges.push({ edge, label: glGraph.edge(edge) });
             glGraph.removeEdge(edge);
         } else if (sourceRank > targetRank) {
-            const label = glGraph.edge(edge);
+            const reversedEdge = { v: targetId, w: sourceId, name };
+            glGraph.setEdge(reversedEdge, glGraph.edge(edge));
             glGraph.removeEdge(edge);
-            glGraph.setEdge(targetId, sourceId, label, name);
-            reversedEdges.push({ v: targetId, w: sourceId, name });
+            reversedEdges.push({ edge, reversedEdge });
         }
     });
 
@@ -89,20 +89,27 @@ export function getRankExtents(glGraph, ranks, rankDir) {
     return Array.from(extents.values()).sort((a, b) => direction * (a.rank - b.rank));
 }
 
-// Flips the points of the reversed edges back to go from the source to the target.
+// Puts back the reversed edges, with their points going from the source to the target.
 function restoreReversedEdges(glGraph, reversedEdges) {
 
-    reversedEdges.forEach((edge) => {
-        const label = glGraph.edge(edge);
+    reversedEdges.forEach(({ edge, reversedEdge }) => {
+        const label = glGraph.edge(reversedEdge);
         if (label.points) label.points.reverse();
+        glGraph.removeEdge(reversedEdge);
+        glGraph.setEdge(edge, label);
     });
 }
 
 // Puts back the edges within one rank. They were not laid out, so they have no points
-// (the vertices of their links are reset when the edges are imported).
+// (the vertices of their links are reset when the edges are imported) and no label position.
 function restoreSameRankEdges(glGraph, sameRankEdges) {
 
-    sameRankEdges.forEach((edge) => glGraph.setEdge(edge, { points: [] }));
+    sameRankEdges.forEach(({ edge, label }) => {
+        const edgeLabel = { ...label, points: [] };
+        delete edgeLabel.x;
+        delete edgeLabel.y;
+        glGraph.setEdge(edge, edgeLabel);
+    });
 }
 
 // Dagre lays out the used ranks only. Moves the nodes, the edge points and the edge labels
@@ -176,11 +183,20 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
 
     glGraph.edges().forEach((edge) => {
         const label = glGraph.edge(edge);
-        if (label.points) {
-            label.points.forEach((point) => {
+        const { points = [] } = label;
+        points.forEach((point, index) => {
+            // The first and the last point are on the borders of the source
+            // and the target, so they are moved with them. So are all the points
+            // of a self-loop.
+            let nodeId;
+            if (index === 0 || edge.v === edge.w) nodeId = edge.v;
+            if (index === points.length - 1) nodeId = edge.w;
+            if (ranks.has(nodeId)) {
+                point[axis] += rankOffsets.get(ranks.get(nodeId));
+            } else {
                 point[axis] = move(point[axis]);
-            });
-        }
+            }
+        });
         if (axis in label) {
             label[axis] = move(label[axis]);
         }

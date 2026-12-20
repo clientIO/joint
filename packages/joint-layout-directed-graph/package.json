@@ -53,7 +53,7 @@
     "dist/"
   ],
   "dependencies": {
-    "@dagrejs/dagre": "~1.1.4",
+    "@dagrejs/dagre": "~1.1.8",
     "@dagrejs/graphlib": "~2.2.4",
     "@joint/core": "workspace:~"
   },

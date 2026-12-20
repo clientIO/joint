@@ -1269,6 +1269,83 @@ QUnit.module('DirectedGraph', function(hooks) {
             });
         });
 
+        QUnit.test('should import the backward links with their source and target', function(assert) {
+
+            graph.resetCells([
+                createElement('a', 1),
+                createElement('b', 0),
+                createLink('ab', 'a', 'b')
+            ]);
+
+            const edges = [];
+            layout({ importEdge: (edgeObj, glGraph) => edges.push([edgeObj, glGraph.edge(edgeObj).points]) });
+
+            assert.equal(edges.length, 1);
+            const [[edgeObj, points]] = edges;
+            assert.deepEqual([edgeObj.v, edgeObj.w, edgeObj.name], ['a', 'b', 'ab']);
+            // The points go from the source to the target (to the left).
+            assert.equal(points[0].x, graph.getCell('a').getBBox().x);
+            assert.equal(points[points.length - 1].x, graph.getCell('b').getBBox().topRight().x);
+        });
+
+        QUnit.test('should import the links within one rank with their exported label', function(assert) {
+
+            graph.resetCells([
+                createElement('a', 0),
+                createElement('b', 0),
+                createLink('ab', 'a', 'b')
+            ]);
+
+            const edges = [];
+            layout({
+                exportLink: () => ({ custom: 'data' }),
+                importEdge: (edgeObj, glGraph) => edges.push([edgeObj, glGraph.edge(edgeObj)])
+            });
+
+            assert.equal(edges.length, 1);
+            const [[edgeObj, label]] = edges;
+            assert.deepEqual([edgeObj.v, edgeObj.w, edgeObj.name], ['a', 'b', 'ab']);
+            assert.deepEqual(label, { custom: 'data', points: [] });
+        });
+
+        QUnit.test('should move the ends of the links with the elements when there is no room between the ranks', function(assert) {
+
+            ['ab', 'ba'].forEach((id) => {
+
+                graph.resetCells([
+                    createElement('a', 0),
+                    createElement('b', 2),
+                    createLink(id, id[0], id[1])
+                ]);
+
+                const calls = [];
+                layout({ rankSep: 0, emptyRankSize: 100, setVertices: (link, points) => calls.push(points) });
+
+                assert.equal(calls.length, 1, id);
+                const [points] = calls;
+                // `a` is 40 wide and the empty rank is 100 large.
+                const xs = [points[0].x, points[points.length - 1].x];
+                assert.deepEqual(xs, (id === 'ab') ? [40, 140] : [140, 40], id);
+            });
+        });
+
+        QUnit.test('should move the points of a self-loop with its element when there is no room between the ranks', function(assert) {
+
+            graph.resetCells([
+                createElement('a', 0),
+                createElement('b', 3),
+                createElement('c', 6),
+                createLink('bb', 'b', 'b')
+            ]);
+
+            const calls = [];
+            layout({ rankSep: 0, emptyRankSize: 40, setVertices: (link, points) => calls.push(points) });
+
+            assert.equal(calls.length, 1);
+            const { x, width } = graph.getCell('b').getBBox();
+            calls[0].forEach((point) => assert.ok(x <= point.x && point.x <= x + width, `x: ${point.x}`));
+        });
+
         QUnit.test('should return the `ranks` when there is no room between the ranks', function(assert) {
 
             ['TB', 'BT', 'LR', 'RL'].forEach((rankDir) => {
