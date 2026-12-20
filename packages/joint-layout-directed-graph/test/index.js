@@ -1346,6 +1346,27 @@ QUnit.module('DirectedGraph', function(hooks) {
             calls[0].forEach((point) => assert.ok(x <= point.x && point.x <= x + width, `x: ${point.x}`));
         });
 
+        QUnit.test('should move the label of a self-loop with its element when there is no room between the ranks', function(assert) {
+
+            graph.resetCells([
+                createElement('a', 0),
+                createElement('b', 3, { size: { width: 0, height: 20 }}),
+                createElement('c', 6),
+                createLink('bb', 'b', 'b')
+            ]);
+
+            const calls = [];
+            layout({
+                rankSep: 0,
+                emptyRankSize: 40,
+                setLabels: (link, position) => calls.push(position)
+            });
+
+            assert.equal(calls.length, 1);
+            // The element has no width, so the label is at its position along the rank axis.
+            assert.equal(calls[0].x, graph.getCell('b').position().x);
+        });
+
         QUnit.test('should return the `ranks` when there is no room between the ranks', function(assert) {
 
             ['TB', 'BT', 'LR', 'RL'].forEach((rankDir) => {

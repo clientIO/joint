@@ -184,12 +184,13 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
     glGraph.edges().forEach((edge) => {
         const glEdge = glGraph.edge(edge);
         const { points = [] } = glEdge;
+        // A self-loop is moved with its node: its points and its label.
+        const isSelfLoop = (edge.v === edge.w);
         points.forEach((point, index) => {
             // The first and the last point are on the borders of the source
-            // and the target, so they are moved with them. So are all the points
-            // of a self-loop.
+            // and the target, so they are moved with them.
             let nodeId;
-            if (index === 0 || edge.v === edge.w) nodeId = edge.v;
+            if (index === 0 || isSelfLoop) nodeId = edge.v;
             if (index === points.length - 1) nodeId = edge.w;
             if (ranks.has(nodeId)) {
                 point[axis] += rankOffsets.get(ranks.get(nodeId));
@@ -199,7 +200,9 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
         });
         // The position of the link label.
         if (axis in glEdge) {
-            glEdge[axis] = move(glEdge[axis]);
+            glEdge[axis] = (isSelfLoop && ranks.has(edge.v))
+                ? glEdge[axis] + rankOffsets.get(ranks.get(edge.v))
+                : move(glEdge[axis]);
         }
     });
 

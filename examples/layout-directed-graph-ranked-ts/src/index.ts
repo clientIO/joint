@@ -81,7 +81,7 @@ function createStep({ id, label, rank, parent }: Step): dia.Element {
             },
             label: {
                 text: `${label}\nrank ${rank}`,
-                fill: rank < 2 ? '#fff' : '#1e293b',
+                fill: rank < 1 ? '#fff' : '#0f172a',
                 fontSize: 13,
                 fontFamily: 'sans-serif'
             }
