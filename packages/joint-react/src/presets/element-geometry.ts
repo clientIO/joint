@@ -156,9 +156,9 @@ export function getPortOutlineWidth(element: dia.Element, portId: dia.Element.Po
  * rectangle or path), so that links end on its boundary. The geometry is created
  * on demand and cached until the ports of the element change. Elements and
  * other ports use the default geometry (their rectangle).
- * @param args - The element and the id of its port (`null` for the element itself).
- * @param args.model - The element.
- * @param args.port - The id of the port, or `null`.
+ * @param params - The element and the id of its port (`null` for the element itself).
+ * @param params.model - The element.
+ * @param params.port - The id of the port, or `null`.
  * @returns The geometry relative to the port center, or `null` for the default geometry.
  */
 export function defaultElementGeometry({ model, port }: dia.Graph.ElementGeometryCallbackArgs): g.Shape | null {

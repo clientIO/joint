@@ -245,7 +245,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
             initialCells: shouldSeed ? (cells ?? initialCells ?? []) : undefined,
             initialLayers: shouldSeed ? (layers ?? initialLayers) : undefined,
             autoSizeOrigin,
-            elementGeometry: (args) => elementGeometryRef.current?.(args) ?? null,
+            elementGeometry: (params) => elementGeometryRef.current?.(params) ?? null,
           });
         // Subscribe before the ready render exposes children: their layout effects
         // run before this provider's effects and may already change the layers.

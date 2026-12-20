@@ -134,7 +134,7 @@ export class GraphStore<
           },
           layerNamespace,
           cellModel,
-          getElementGeometry: (args) => elementGeometry?.(args) ?? defaultElementGeometry(args),
+          getElementGeometry: (params) => elementGeometry?.(params) ?? defaultElementGeometry(params),
         }
       );
 
