@@ -26,7 +26,7 @@ export function getRankAxis(rankDir) {
 }
 
 // Prepares the graphlib graph for the `fixed` ranker (before the dagre layout):
-// - takes the rank of every non-cluster node from its label (missing = 0),
+// - takes the rank of every non-cluster node from its `glNode` (missing = 0),
 // - numbers the used ranks from 0 without gaps for dagre (the empty ranks are added after the layout),
 // - leaves out the edges within one rank (dagre cannot lay them out),
 // - reverses the backward edges (dagre requires the target rank to be greater than the source rank).
@@ -34,10 +34,10 @@ export function prepareFixedRanks(glGraph) {
 
     const ranks = new Map();
     glGraph.nodes().forEach((nodeId) => {
-        // The ranks are assigned by the ranker function only. The label is copied,
+        // The ranks are assigned by the ranker function only. The `glNode` is copied,
         // so the object returned by `exportElement()` keeps its rank.
-        const { rank, ...label } = glGraph.node(nodeId);
-        glGraph.setNode(nodeId, label);
+        const { rank, ...glNode } = glGraph.node(nodeId);
+        glGraph.setNode(nodeId, glNode);
         if (glGraph.children(nodeId).length > 0) return;
         ranks.set(nodeId, Number.isFinite(rank) ? Math.round(rank) : 0);
     });
@@ -52,7 +52,7 @@ export function prepareFixedRanks(glGraph) {
         const targetRank = ranks.get(targetId);
         if (sourceRank === undefined || targetRank === undefined) return;
         if (sourceRank === targetRank) {
-            sameRankEdges.push({ edge, label: glGraph.edge(edge) });
+            sameRankEdges.push({ edge, glEdge: glGraph.edge(edge) });
             glGraph.removeEdge(edge);
         } else if (sourceRank > targetRank) {
             const reversedEdge = { v: targetId, w: sourceId, name };
@@ -72,9 +72,9 @@ export function getRankExtents(glGraph, ranks, rankDir) {
     const { axis, dimension, reversed } = getRankAxis(rankDir);
     const extents = new Map();
     ranks.forEach((rank, nodeId) => {
-        const node = glGraph.node(nodeId);
-        const start = node[axis] - node[dimension] / 2;
-        const end = node[axis] + node[dimension] / 2;
+        const glNode = glGraph.node(nodeId);
+        const start = glNode[axis] - glNode[dimension] / 2;
+        const end = glNode[axis] + glNode[dimension] / 2;
         const extent = extents.get(rank);
         if (extent) {
             extent.start = Math.min(extent.start, start);
@@ -93,10 +93,10 @@ export function getRankExtents(glGraph, ranks, rankDir) {
 function restoreReversedEdges(glGraph, reversedEdges) {
 
     reversedEdges.forEach(({ edge, reversedEdge }) => {
-        const label = glGraph.edge(reversedEdge);
-        if (label.points) label.points.reverse();
+        const glEdge = glGraph.edge(reversedEdge);
+        if (glEdge.points) glEdge.points.reverse();
         glGraph.removeEdge(reversedEdge);
-        glGraph.setEdge(edge, label);
+        glGraph.setEdge(edge, glEdge);
     });
 }
 
@@ -104,11 +104,11 @@ function restoreReversedEdges(glGraph, reversedEdges) {
 // (the vertices of their links are reset when the edges are imported) and no label position.
 function restoreSameRankEdges(glGraph, sameRankEdges) {
 
-    sameRankEdges.forEach(({ edge, label }) => {
-        const edgeLabel = { ...label, points: [] };
-        delete edgeLabel.x;
-        delete edgeLabel.y;
-        glGraph.setEdge(edge, edgeLabel);
+    sameRankEdges.forEach(({ edge, glEdge }) => {
+        const restoredGlEdge = { ...glEdge, points: [] };
+        delete restoredGlEdge.x;
+        delete restoredGlEdge.y;
+        glGraph.setEdge(edge, restoredGlEdge);
     });
 }
 
@@ -175,15 +175,15 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
     };
 
     glGraph.nodes().forEach((nodeId) => {
-        const node = glGraph.node(nodeId);
+        const glNode = glGraph.node(nodeId);
         const [startOffset, endOffset] = getOffsets(nodeId);
-        node[axis] += (startOffset + endOffset) / 2;
-        node[dimension] += endOffset - startOffset;
+        glNode[axis] += (startOffset + endOffset) / 2;
+        glNode[dimension] += endOffset - startOffset;
     });
 
     glGraph.edges().forEach((edge) => {
-        const label = glGraph.edge(edge);
-        const { points = [] } = label;
+        const glEdge = glGraph.edge(edge);
+        const { points = [] } = glEdge;
         points.forEach((point, index) => {
             // The first and the last point are on the borders of the source
             // and the target, so they are moved with them. So are all the points
@@ -197,8 +197,9 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
                 point[axis] = move(point[axis]);
             }
         });
-        if (axis in label) {
-            label[axis] = move(label[axis]);
+        // The position of the link label.
+        if (axis in glEdge) {
+            glEdge[axis] = move(glEdge[axis]);
         }
     });
 

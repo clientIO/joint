@@ -11,12 +11,12 @@ function removeClusterRanks(glGraph) {
 
     glGraph.nodes().forEach((nodeId) => {
         if (glGraph.children(nodeId).length === 0) return;
-        const label = glGraph.node(nodeId);
-        if (!label || !('rank' in label)) return;
-        // The label is copied, so the object returned by `exportElement()` keeps its rank.
-        const clusterLabel = { ...label };
-        delete clusterLabel.rank;
-        glGraph.setNode(nodeId, clusterLabel);
+        const glNode = glGraph.node(nodeId);
+        if (!glNode || !('rank' in glNode)) return;
+        // The `glNode` is copied, so the object returned by `exportElement()` keeps its rank.
+        const clusterGlNode = { ...glNode };
+        delete clusterGlNode.rank;
+        glGraph.setNode(nodeId, clusterGlNode);
     });
 }
 
