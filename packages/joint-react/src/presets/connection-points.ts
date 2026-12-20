@@ -59,6 +59,21 @@ function modelGeometryPoint(line: g.Line, endView: dia.CellView, endMagnet: SVGE
 }
 
 /**
+ * Tells whether the link end takes its shape from the model geometry (see
+ * `graph.getElementGeometry()` and `graph.getPortGeometry()`) instead of measuring
+ * a DOM node. It does when the magnet is the root of the element (portal wrapper)
+ * or a default port magnet (a node with a `port` attribute). Any other magnet is
+ * a custom sub-element registered via `selectorRef`, which the model does not describe.
+ * @param endView - The view of the connected cell.
+ * @param endMagnet - The connected magnet.
+ * @returns `true` for the root and the default port magnets.
+ */
+function usesModelGeometry(endView: dia.CellView, endMagnet: SVGElement): boolean {
+  if (endMagnet === endView.el) return true;
+  return Boolean(endMagnet.getAttribute('port'));
+}
+
+/**
  * Default connection point function for React-rendered elements.
  *
  * Uses the model geometry (see `graph.getElementGeometry()`) for:
@@ -85,11 +100,21 @@ export const boundaryPoint: connectionPoints.ConnectionPoint = (
   endType,
   linkView,
 ) => {
-  if (endMagnet === endView.el || endMagnet.getAttribute('port')) {
-    return modelGeometryPoint(endPathSegmentLine, endView, endMagnet)
-      ?? connectionPoints.rectangle(endPathSegmentLine, endView, endMagnet, MODEL_GEOMETRY_OPTIONS, endType, linkView);
+  if (usesModelGeometry(endView, endMagnet)) {
+    // The root and the default ports are described by the model geometry,
+    // so the link ends on the shape itself (ellipse, rhombus, port shape...).
+    const point = modelGeometryPoint(endPathSegmentLine, endView, endMagnet);
+    if (point) {
+      return point;
+    }
+    // The geometry always exists, but the end segment does not cross it
+    // (e.g. the anchor lies outside a rectangular port): end the link on
+    // the rectangle of the model instead. No DOM node is measured here either.
+    return connectionPoints.rectangle(endPathSegmentLine, endView, endMagnet, MODEL_GEOMETRY_OPTIONS, endType, linkView);
+  } else {
+    // A custom magnet (`selectorRef`) has no model geometry: measure its DOM node.
+    return connectionPoints.boundary(endPathSegmentLine, endView, endMagnet, BOUNDARY_OPTIONS, endType, linkView);
   }
-  return connectionPoints.boundary(endPathSegmentLine, endView, endMagnet, BOUNDARY_OPTIONS, endType, linkView);
 };
 
 /**
@@ -112,7 +137,7 @@ export const anchorPoint: connectionPoints.ConnectionPoint = (
   endType,
   linkView,
 ) => {
-  if (endMagnet === endView.el || endMagnet.getAttribute('port')) {
+  if (usesModelGeometry(endView, endMagnet)) {
     return endPathSegmentLine.end.clone();
   }
   // For custom magnets, use rectangle with DOM geometry to find the point on the magnet itself.
