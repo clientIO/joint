@@ -2,6 +2,7 @@ import type { dia } from '@joint/core';
 import React, { memo, useLayoutEffect, useRef } from 'react';
 import { useLatestRef } from '../../hooks/use-latest-ref';
 import { simpleScheduler } from '../../utils/scheduler';
+import { warnElementGeometryIgnored } from '../../utils/dev-warnings';
 import { useImperativeApi } from '../../hooks/use-imperative-api';
 import { GraphStoreContext } from '../../context';
 import { GraphStore } from '../../store';
@@ -91,7 +92,7 @@ export interface GraphProviderProps<
    * cached shapes. The latest callback is read on every use; links are not
    * re-rendered when it changes. Not applied to a `graph` passed in (neither
    * is the default port shape geometry): define the `getElementGeometry`
-   * option of that graph instead.
+   * option of that graph instead. A dev warning is logged when both are set.
    * @example
    * ```tsx
    * import { g } from '@joint/core';
@@ -235,6 +236,7 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
       onLoad() {
         const shouldSeed = !graph || !hasSeededExternalGraphRef.current;
         hasSeededExternalGraphRef.current = !!graph;
+        if (graph && elementGeometry) warnElementGeometryIgnored();
         const graphStore =
           store ??
           new GraphStore<ElementJSONInit, LinkJSONInit>({

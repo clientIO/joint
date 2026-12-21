@@ -4,6 +4,7 @@ import { dia, g } from '@joint/core';
 import { GraphProvider } from '../graph-provider';
 import { useGraph } from '../../../hooks/use-graph';
 import { elementPorts } from '../../../presets/element-ports';
+import { DEFAULT_CELL_NAMESPACE } from '../../../store/graph-store';
 import type { CellRecord } from '../../../types/cell.types';
 
 const initialCells: readonly CellRecord[] = [
@@ -33,13 +34,13 @@ const polygonGeometry: dia.Graph.ElementGeometryCallback = ({ port }) => {
   return new g.Polygon([new g.Point(0, 0), new g.Point(100, 30), new g.Point(0, 60)]);
 };
 
-async function renderGraph(elementGeometry?: dia.Graph.ElementGeometryCallback) {
+async function renderGraph(elementGeometry?: dia.Graph.ElementGeometryCallback, externalGraph?: dia.Graph) {
   let graph: dia.Graph | null = null;
   const onGraph = (currentGraph: dia.Graph) => {
     graph = currentGraph;
   };
   const view = render(
-    <GraphProvider initialCells={initialCells} elementGeometry={elementGeometry}>
+    <GraphProvider graph={externalGraph} initialCells={initialCells} elementGeometry={elementGeometry}>
       <GraphProbe onGraph={onGraph} />
     </GraphProvider>
   );
@@ -48,7 +49,7 @@ async function renderGraph(elementGeometry?: dia.Graph.ElementGeometryCallback) 
   });
   const rerender = (nextElementGeometry?: dia.Graph.ElementGeometryCallback) => {
     view.rerender(
-      <GraphProvider initialCells={initialCells} elementGeometry={nextElementGeometry}>
+      <GraphProvider graph={externalGraph} initialCells={initialCells} elementGeometry={nextElementGeometry}>
         <GraphProbe onGraph={onGraph} />
       </GraphProvider>
     );
@@ -163,21 +164,29 @@ describe('GraphProvider — elementGeometry', () => {
   });
 
   it('does not set the geometry of a graph passed in', async () => {
-    const externalGraph = new dia.Graph({}, { cellNamespace: {} });
-    let graph: dia.Graph | null = null;
-    render(
-      <GraphProvider graph={externalGraph} elementGeometry={ellipseGeometry}>
-        <GraphProbe
-          onGraph={(currentGraph) => {
-            graph = currentGraph;
-          }}
-        />
-      </GraphProvider>
-    );
-    await waitFor(() => {
-      expect(graph).toBe(externalGraph);
-    });
-    const element = new dia.Element({ id: 'b', type: 'element', size: { width: 100, height: 60 } });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const externalGraph = new dia.Graph({}, { cellNamespace: DEFAULT_CELL_NAMESPACE });
+    const { getGraph } = await renderGraph(ellipseGeometry, externalGraph);
+    expect(getGraph()).toBe(externalGraph);
+    // The prop cannot be applied to an existing graph, which is reported once in development.
+    const messages = warn.mock.calls.map(([message]) => String(message));
+    expect(messages.filter((message) => message.includes('`elementGeometry` is ignored'))).toHaveLength(1);
+    warn.mockRestore();
+    // The cells of the provider are in the graph, with their rectangles:
+    // neither the prop nor the default port shape geometry is applied.
+    const element = externalGraph.getCell('a') as dia.Element;
+    expect(element.get('portMap')).toEqual(initialCells[0].portMap);
     expect(externalGraph.getElementGeometry(element).type).toBe(g.types.Rect);
+    expect(externalGraph.getPortGeometry(element, 'out').toString()).toBe('-10@-10 10@10');
+  });
+
+  it('keeps the geometry option of a graph passed in', async () => {
+    const externalGraph = new dia.Graph({}, {
+      cellNamespace: DEFAULT_CELL_NAMESPACE,
+      getElementGeometry: polygonGeometry,
+    });
+    await renderGraph(ellipseGeometry, externalGraph);
+    const element = externalGraph.getCell('a') as dia.Element;
+    expect(externalGraph.getElementGeometry(element).type).toBe(g.types.Polygon);
   });
 });

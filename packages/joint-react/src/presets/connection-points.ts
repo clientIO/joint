@@ -3,6 +3,8 @@ import { BOUNDARY_OPTIONS, EMPTY_OPTIONS, getMarkerLength, MODEL_GEOMETRY_OPTION
 import { getPortOutlineWidth } from './element-geometry';
 
 const EXTENDED_LINE_LENGTH = 1e6;
+// The geometry of a port is relative to the port center.
+const PORT_CENTER = { x: 0, y: 0 } as const;
 
 /**
  * Moves the connection point of a port back along the link by half of the
@@ -35,8 +37,34 @@ function portGeometryPoint(element: dia.Element, portId: dia.Element.PortID, lin
   const point = element.getPortGeometryIntersection(portId, line);
   if (point) return point;
   const { graph } = element;
-  if (!graph || graph.getPortGeometry(element, portId).type === g.types.Rect) return null;
+  if (!graph) return null;
+  const geometry = graph.getPortGeometry(element, portId);
+  if (geometry.type === g.types.Rect) return null;
+  // A line that starts inside the shape does not stop short of it: extended,
+  // it would run through the anchor and end on the far side of the shape.
+  if (isInsidePortGeometry(element, portId, geometry, line.start)) return null;
   return element.getPortGeometryIntersection(portId, line.clone().setLength(EXTENDED_LINE_LENGTH));
+}
+
+/**
+ * Tells whether the point lies inside the geometry of the port. The geometry
+ * is relative to the center of the port and follows the angle of the port.
+ * @param element - The element of the port.
+ * @param portId - The id of the port.
+ * @param geometry - The geometry of the port.
+ * @param point - The absolute point.
+ * @returns `true` when the geometry is an area that contains the point.
+ */
+function isInsidePortGeometry(
+  element: dia.Element,
+  portId: dia.Element.PortID,
+  geometry: g.Shape,
+  point: g.Point
+): boolean {
+  if (!('containsPoint' in geometry)) return false;
+  const { x, y, angle } = element.getPortRelativePosition(portId);
+  const relativePoint = element.getRelativePointFromAbsolute(point).offset(-x, -y).rotate(PORT_CENTER, angle);
+  return geometry.containsPoint(relativePoint);
 }
 
 /**

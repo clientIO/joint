@@ -137,6 +137,14 @@ describe('presets / element-geometry', () => {
     }
   });
 
+  it('does not read a native port from the prototype of the port map', () => {
+    const element = createElement({ out: {} });
+    element.addPort({ id: 'constructor', size: { width: 30, height: 30 } });
+    expect(defaultElementGeometry({ model: element, port: 'constructor' })).toBeNull();
+    expect(defaultElementGeometry({ model: element, port: 'toString' })).toBeNull();
+    expect(getPortOutlineWidth(element, 'constructor')).toBe(0);
+  });
+
   it('uses the default geometry for unknown ports', () => {
     const element = createElement({ out: {} });
     expect(defaultElementGeometry({ model: element, port: 'unknown' })).toBeNull();
@@ -263,6 +271,60 @@ describe('presets / connection-points — model geometry', () => {
       const line = new g.Line(new g.Point(200, 50), new g.Point(100, 50));
       const point = boundaryPoint(line, context.elementView, context.portNode, {}, 'source', context.linkView);
       expect(point.round(2).toString()).toBe('110@50');
+    } finally {
+      context.cleanup();
+    }
+  });
+
+  it('ends on the rotated rectangle of a native port with an angle', () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const graph = new dia.Graph({}, { cellNamespace: shapes, getElementGeometry: defaultElementGeometry });
+    const paper = new dia.Paper({
+      el: container,
+      model: graph,
+      cellViewNamespace: shapes,
+      width: 800,
+      height: 600,
+      async: false,
+      frozen: false,
+    });
+    try {
+      const element = new shapes.standard.Rectangle({
+        size: { width: 100, height: 100 },
+        ports: {
+          groups: { main: { position: { name: 'absolute' } } },
+          items: [{
+            id: 'out',
+            group: 'main',
+            size: { width: 20, height: 20 },
+            position: { args: { x: 100, y: 50, angle: 45 } },
+            markup: [{ tagName: 'rect', selector: 'port' }],
+          }],
+        },
+      });
+      const link = new shapes.standard.Link({ source: { id: element.id }, target: { x: 300, y: 300 } });
+      graph.addCells([element, link]);
+      const elementView = element.findView(paper) as dia.ElementView;
+      const linkView = link.findView(paper) as dia.LinkView;
+      const portNode = elementView.findPortNode('out', 'port') as SVGElement;
+      const line = new g.Line(new g.Point(200, 50), new g.Point(100, 50));
+      // The corner of the 20x20 square rotated by 45 degrees, not the side of the unrotated one (110@50).
+      const point = boundaryPoint(line, elementView, portNode, {}, 'source', linkView);
+      expect(point.round(2).toString()).toBe('114.14@50');
+    } finally {
+      paper.remove();
+      container.remove();
+    }
+  });
+
+  it('does not extend a line that starts inside the port shape', () => {
+    const context = setup(defaultElementGeometry, { width: 40, height: 40 });
+    try {
+      // Extended, the line would leave the ellipse on its far side (80@50).
+      const line = new g.Line(new g.Point(110, 50), new g.Point(100, 50));
+      const point = boundaryPoint(line, context.elementView, context.portNode, {}, 'source', context.linkView);
+      expect(point.toString()).toBe('100@50');
     } finally {
       context.cleanup();
     }

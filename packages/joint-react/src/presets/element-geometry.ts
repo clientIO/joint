@@ -101,8 +101,10 @@ function createPortGeometry(port: ElementPort): g.Shape | null {
 }
 
 function createPortShape({ portMap, portStyle }: ElementPresetAttributes, portId: dia.Element.PortID): PortShape {
-  const port = portMap?.[portId];
-  if (!port) return NO_PORT_SHAPE;
+  // Only the ports of the map itself: a native port named e.g. `constructor`
+  // must not be read from the prototype of the map.
+  if (!portMap || !Object.hasOwn(portMap, portId)) return NO_PORT_SHAPE;
+  const port = portMap[portId];
   // As in `elementPorts()`, the values of the port win over the shared `portStyle`.
   const style: ElementPort = { ...portStyle, ...port };
   const { outlineWidth = 0 } = style;
