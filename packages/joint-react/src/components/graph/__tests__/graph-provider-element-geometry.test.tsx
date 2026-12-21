@@ -3,7 +3,6 @@ import { render, waitFor } from '@testing-library/react';
 import { dia, g } from '@joint/core';
 import { GraphProvider } from '../graph-provider';
 import { useGraph } from '../../../hooks/use-graph';
-import { elementPorts } from '../../../presets/element-ports';
 import type { CellRecord } from '../../../types/cell.types';
 
 const initialCells: readonly CellRecord[] = [
@@ -12,7 +11,7 @@ const initialCells: readonly CellRecord[] = [
     type: 'element',
     position: { x: 0, y: 0 },
     size: { width: 100, height: 60 },
-    ports: elementPorts({ out: { cx: 100, cy: 30, width: 20, height: 20 } }),
+    portMap: { out: { cx: 100, cy: 30, width: 20, height: 20 } },
   },
 ];
 

@@ -1,6 +1,7 @@
 import { dia, g, shapes } from '@joint/core';
 import { defaultElementGeometry, getPortOutlineWidth } from '../element-geometry';
-import { elementPort, elementPorts, type ElementPort } from '../element-ports';
+import { elementPorts, type ElementPort } from '../element-ports';
+import { elementAttributes } from '../element-attributes';
 import { boundaryPoint } from '../connection-points';
 import { GraphStore } from '../../store/graph-store';
 
@@ -17,12 +18,13 @@ afterEach(() => {
   checkVisibilitySpy.mockRestore();
 });
 
-function createElement(ports?: dia.Element.Attributes['ports']): dia.Element {
-  return new shapes.standard.Rectangle({
+function createElement(portMap?: Record<string, ElementPort>, portStyle?: Partial<ElementPort>): dia.Element {
+  return new shapes.standard.Rectangle(elementAttributes({
     position: { x: 0, y: 0 },
     size: { width: 100, height: 100 },
-    ports,
-  });
+    portMap,
+    portStyle,
+  }));
 }
 
 function bboxOf(geometry: g.Shape | null): string | undefined {
@@ -36,21 +38,21 @@ describe('presets / element-geometry', () => {
   });
 
   it('returns an ellipse for an ellipse port', () => {
-    const element = createElement(elementPorts({ out: { cx: 100, cy: 50, width: 20, height: 10 } }));
+    const element = createElement({ out: { cx: 100, cy: 50, width: 20, height: 10 } });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(geometry?.type).toBe(g.types.Ellipse);
     expect(bboxOf(geometry)).toBe('-10@-5 10@5');
   });
 
   it('returns a rectangle for a rect port', () => {
-    const element = createElement(elementPorts({ out: { shape: 'rect', width: 20, height: 10 } }));
+    const element = createElement({ out: { shape: 'rect', width: 20, height: 10 } });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(geometry?.type).toBe(g.types.Rect);
     expect(geometry?.toString()).toBe('-10@-5 10@5');
   });
 
   it('returns a polyline for a path port', () => {
-    const element = createElement(elementPorts({ out: { shape: TRIANGLE_PATH } }));
+    const element = createElement({ out: { shape: TRIANGLE_PATH } });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(geometry?.type).toBe(g.types.Polyline);
     expect(bboxOf(geometry)).toBe('-10@-10 10@10');
@@ -64,16 +66,16 @@ describe('presets / element-geometry', () => {
       'M -10 10 Q 0 -30 10 10 Z',
     ];
     for (const path of paths) {
-      const element = createElement(elementPorts({ out: { shape: path } }));
+      const element = createElement({ out: { shape: path } });
       const geometry = defaultElementGeometry({ model: element, port: 'out' });
       expect(geometry?.type).toBe(g.types.Polyline);
     }
   });
 
   it('keeps every subpath of a path port', () => {
-    const element = createElement(elementPorts({
+    const element = createElement({
       out: { shape: 'M -20 -5 L -10 -5 L -10 5 L -20 5 Z M 10 -5 L 20 -5 L 20 5 L 10 5 Z' },
-    }));
+    });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(geometry?.type).toBe(g.types.Path);
     expect(bboxOf(geometry)).toBe('-20@-5 20@5');
@@ -81,94 +83,67 @@ describe('presets / element-geometry', () => {
     expect(line.intersect(geometry as g.Path)).not.toBeNull();
   });
 
-  it('uses the markup of the port item instead of the markup of its group', () => {
-    const element = createElement({
-      groups: { main: { position: { name: 'right' }, ...elementPort({ width: 20, height: 20 }) } },
-      items: [{ id: 'out', group: 'main', markup: [{ tagName: 'circle', selector: 'custom' }] }],
-    });
-    expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
-  });
-
-  it('merges the attributes of the port item over the attributes of its group', () => {
-    const element = createElement({
-      groups: { main: { position: { name: 'right' }, ...elementPort({ width: 20, height: 20 }) } },
-      items: [{ id: 'out', group: 'main', attrs: { port: { rx: 15 } } }],
-    });
-    expect(bboxOf(defaultElementGeometry({ model: element, port: 'out' }))).toBe('-15@-10 15@10');
-  });
-
-  it('reads the outline width from the port and from its group', () => {
-    const element = createElement({
-      groups: { main: { position: { name: 'right' }, ...elementPort({ outlineWidth: 4 }) } },
-      items: [
-        { id: 'a', group: 'main' },
-        { id: 'b', group: 'main', attrs: { port: { style: { strokeWidth: 8 } } } },
-        { id: 'c' },
-      ],
-    });
-    expect(getPortOutlineWidth(element, 'a')).toBe(4);
-    expect(getPortOutlineWidth(element, 'b')).toBe(8);
-    expect(getPortOutlineWidth(element, 'c')).toBe(0);
-    expect(getPortOutlineWidth(element, 'unknown')).toBe(0);
-    expect(getPortOutlineWidth(createElement(elementPorts({ out: {} })), 'out')).toBe(0);
-    expect(getPortOutlineWidth(createElement(), 'out')).toBe(0);
-    expect(getPortOutlineWidth(createElement(elementPorts({ out: { outlineWidth: -4 } })), 'out')).toBe(0);
-  });
-
-  it('drops the cached geometry when a port is changed with portProp()', () => {
-    const element = createElement(elementPorts({ out: { width: 20, height: 10 } }));
-    const geometry = defaultElementGeometry({ model: element, port: 'out' });
-    element.portProp('out', 'attrs/port/rx', 30);
-    const nextGeometry = defaultElementGeometry({ model: element, port: 'out' });
-    expect(nextGeometry).not.toBe(geometry);
-    expect(bboxOf(nextGeometry)).toBe('-30@-5 30@5');
-  });
-
-  it('reads the shape from the port group', () => {
-    const element = createElement({
-      groups: { main: { position: { name: 'right' }, ...elementPort({ width: 20, height: 20 }) } },
-      items: [{ id: 'out', group: 'main' }],
-    });
+  it('uses the default size and shape of a port', () => {
+    const element = createElement({ out: {} });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(geometry?.type).toBe(g.types.Ellipse);
-    expect(bboxOf(geometry)).toBe('-10@-10 10@10');
+    expect(bboxOf(geometry)).toBe('-4@-4 4@4');
   });
 
-  it('uses the default geometry for a port with any other markup', () => {
-    const element = createElement({
-      groups: { main: { position: { name: 'right' }, size: { width: 20, height: 10 } } },
-      items: [{ id: 'out', group: 'main' }],
+  it('merges the port over the shared port style', () => {
+    const element = createElement(
+      { a: {}, b: { width: 30 } },
+      { shape: 'rect', width: 20, height: 10, outlineWidth: 4 }
+    );
+    expect(defaultElementGeometry({ model: element, port: 'a' })?.toString()).toBe('-10@-5 10@5');
+    expect(defaultElementGeometry({ model: element, port: 'b' })?.toString()).toBe('-15@-5 15@5');
+    expect(getPortOutlineWidth(element, 'a')).toBe(4);
+  });
+
+  it('reads the outline width of the port', () => {
+    const element = createElement({ a: { outlineWidth: 4 }, b: {}, c: { outlineWidth: -4 } });
+    expect(getPortOutlineWidth(element, 'a')).toBe(4);
+    expect(getPortOutlineWidth(element, 'b')).toBe(0);
+    expect(getPortOutlineWidth(element, 'c')).toBe(0);
+    expect(getPortOutlineWidth(element, 'unknown')).toBe(0);
+    expect(getPortOutlineWidth(createElement(), 'out')).toBe(0);
+  });
+
+  it('uses the default geometry for ports defined with the native ports', () => {
+    const element = new shapes.standard.Rectangle({
+      size: { width: 100, height: 100 },
+      ports: elementPorts({ out: { width: 20, height: 10, outlineWidth: 4 } }),
     });
     expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
+    expect(getPortOutlineWidth(element, 'out')).toBe(0);
   });
 
   it('uses the default geometry for a port with an invalid path', () => {
-    const element = createElement(elementPorts({ out: { shape: 'not a path', width: 20, height: 10 } }));
+    const element = createElement({ out: { shape: 'not a path', width: 20, height: 10 } });
     expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
   });
 
-  it('uses the default geometry for a port body without the shape attributes', () => {
-    const bodies = ['ellipse', 'rect', 'path', 'circle'];
-    for (const tagName of bodies) {
-      const element = createElement({
-        items: [{ id: 'out', markup: [{ tagName, selector: 'port' }] }],
-      });
-      expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
-    }
-  });
-
   it('uses the default geometry for an empty path and for unknown ports', () => {
-    const element = createElement(elementPorts({ out: { shape: '' } }));
+    const element = createElement({ out: { shape: '' } });
     expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
     expect(defaultElementGeometry({ model: element, port: 'unknown' })).toBeNull();
     expect(defaultElementGeometry({ model: createElement(), port: 'out' })).toBeNull();
   });
 
-  it('caches the port geometry until the ports change', () => {
-    const element = createElement(elementPorts({ out: { width: 20, height: 10 } }));
+  it('caches the port geometry until the port map changes', () => {
+    const element = createElement({ out: { width: 20, height: 10 } });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(defaultElementGeometry({ model: element, port: 'out' })).toBe(geometry);
-    element.prop('ports', elementPorts({ out: { width: 40, height: 10 } }), { rewrite: true });
+    element.set('portMap', { out: { width: 40, height: 10 } });
+    const nextGeometry = defaultElementGeometry({ model: element, port: 'out' });
+    expect(nextGeometry).not.toBe(geometry);
+    expect(bboxOf(nextGeometry)).toBe('-20@-5 20@5');
+  });
+
+  it('drops the cached geometry when the shared port style changes', () => {
+    const element = createElement({ out: {} }, { width: 20, height: 10 });
+    const geometry = defaultElementGeometry({ model: element, port: 'out' });
+    element.set('portStyle', { width: 40, height: 10 });
     const nextGeometry = defaultElementGeometry({ model: element, port: 'out' });
     expect(nextGeometry).not.toBe(geometry);
     expect(bboxOf(nextGeometry)).toBe('-20@-5 20@5');
@@ -177,7 +152,7 @@ describe('presets / element-geometry', () => {
   it('is the geometry of the graph created by the graph store', () => {
     const store = new GraphStore({});
     try {
-      const element = createElement(elementPorts({ out: { width: 20, height: 10 } }));
+      const element = createElement({ out: { width: 20, height: 10 } });
       store.graph.addCell(element);
       expect(store.graph.getPortGeometry(element, 'out').type).toBe(g.types.Ellipse);
       expect(store.graph.getElementGeometry(element).type).toBe(g.types.Rect);
@@ -202,7 +177,7 @@ function setup(getElementGeometry?: dia.Graph.ElementGeometryCallback, port = DE
     async: false,
     frozen: false,
   });
-  const element = createElement(elementPorts({ out: { cx: 100, cy: 50, ...port } }));
+  const element = createElement({ out: { cx: 100, cy: 50, ...port } });
   const link = new shapes.standard.Link({ source: { id: element.id }, target: { x: 300, y: 300 } });
   graph.addCells([element, link]);
   const elementView = element.findView(paper) as dia.ElementView;

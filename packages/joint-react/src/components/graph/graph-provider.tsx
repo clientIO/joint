@@ -83,9 +83,9 @@ export interface GraphProviderProps<
    * `@joint/core`. An element geometry is relative to its top-left corner, a
    * port geometry is relative to the port center.
    *
-   * Return `null` to use the default: the shape of a port drawn by
-   * {@link elementPort} (ellipse, rectangle or path), and the rectangle of
-   * everything else.
+   * Return `null` to use the default: the shape of a port described by the
+   * `portMap` of the element (ellipse, rectangle or path), and the rectangle
+   * of everything else.
    *
    * The callback runs whenever a link is updated, so keep it cheap or return
    * cached shapes. The latest callback is read on every use; links are not

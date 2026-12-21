@@ -3,7 +3,6 @@ import {
   GraphProvider,
   HTMLBox,
   Paper,
-  elementPorts,
   linkRoutingStraight,
 } from '@joint/react';
 
@@ -36,15 +35,13 @@ const initialCells: ReadonlyArray<CellRecord<NodeData>> = [
     data: { label: 'Drag me' },
     position: { x: 250, y: 190 },
     size: { width: 180, height: 100 },
-    ports: elementPorts(
-      {
-        ellipse: { cx: 0, cy: 0, shape: 'ellipse', color: PRIMARY },
-        rect: { cx: 'calc(w)', cy: 0, shape: 'rect', color: SECONDARY },
-        triangle: { cx: 0, cy: 'calc(h)', shape: TRIANGLE_PATH, color: TERTIARY },
-        diamond: { cx: 'calc(w)', cy: 'calc(h)', shape: DIAMOND_PATH, color: QUATERNARY },
-      },
-      PORT_STYLE
-    ),
+    portStyle: PORT_STYLE,
+    portMap: {
+      ellipse: { cx: 0, cy: 0, shape: 'ellipse', color: PRIMARY },
+      rect: { cx: 'calc(w)', cy: 0, shape: 'rect', color: SECONDARY },
+      triangle: { cx: 0, cy: 'calc(h)', shape: TRIANGLE_PATH, color: TERTIARY },
+      diamond: { cx: 'calc(w)', cy: 'calc(h)', shape: DIAMOND_PATH, color: QUATERNARY },
+    },
   },
   {
     id: 'a',
