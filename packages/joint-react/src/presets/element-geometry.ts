@@ -3,6 +3,12 @@ import { g, V, type dia } from '@joint/core';
 const PATH_PRECISION = 2;
 const PORT_BODY_SELECTOR = 'port';
 
+type Ports = dia.Element.Attributes['ports'];
+type PortDefinition = dia.Element.Port | dia.Element.PortGroup;
+type PortBodyAttributes = NonNullable<dia.Cell.Selectors[string]>;
+
+const NO_PORT_BODY_ATTRIBUTES: PortBodyAttributes = {};
+
 interface PortShape {
   /** The geometry of the port body, or `null` when it is not drawn by `elementPort()`. */
   readonly geometry: g.Shape | null;
@@ -12,17 +18,13 @@ interface PortShape {
 
 interface PortShapeCache {
   /** The `ports` attribute the shapes were created from. */
-  readonly ports: unknown;
+  readonly ports: Ports;
   readonly shapes: Map<dia.Element.PortID, PortShape>;
 }
 
 const NO_PORT_SHAPE: PortShape = { geometry: null, outlineWidth: 0 };
 
 const portShapeCaches = new WeakMap<dia.Element, PortShapeCache>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -42,8 +44,7 @@ function createOutline(polylines: g.Polyline[]): g.Shape | null {
   return new g.Path(polylines);
 }
 
-function createPathGeometry(pathData: unknown): g.Shape | null {
-  if (typeof pathData !== 'string') return null;
+function createPathGeometry(pathData: string): g.Shape | null {
   // Path data that cannot be parsed is normalized to an empty path (no outline).
   const path = new g.Path(V.normalizePathData(pathData));
   return createOutline(path.toPolylines({ precision: PATH_PRECISION }) ?? []);
@@ -56,7 +57,7 @@ function createPathGeometry(pathData: unknown): g.Shape | null {
  * @param attributes - The attributes of the port body.
  * @returns The geometry relative to the port center, or `null` for any other markup.
  */
-function createPortBodyGeometry(tagName: unknown, attributes: Record<string, unknown>): g.Shape | null {
+function createPortBodyGeometry(tagName: string | null, attributes: PortBodyAttributes): g.Shape | null {
   switch (tagName) {
     case 'ellipse': {
       const { rx, ry } = attributes;
@@ -69,7 +70,9 @@ function createPortBodyGeometry(tagName: unknown, attributes: Record<string, unk
       return new g.Rect(x, y, width, height);
     }
     case 'path': {
-      return createPathGeometry(attributes.d);
+      const { d } = attributes;
+      if (typeof d !== 'string') return null;
+      return createPathGeometry(d);
     }
     default: {
       return null;
@@ -77,10 +80,8 @@ function createPortBodyGeometry(tagName: unknown, attributes: Record<string, unk
   }
 }
 
-function getPortBodyAttributes(definition: unknown): Record<string, unknown> {
-  if (!isRecord(definition) || !isRecord(definition.attrs)) return {};
-  const attributes = definition.attrs[PORT_BODY_SELECTOR];
-  return isRecord(attributes) ? attributes : {};
+function getPortBodyAttributes(definition: PortDefinition | undefined): PortBodyAttributes {
+  return definition?.attrs?.[PORT_BODY_SELECTOR] ?? NO_PORT_BODY_ATTRIBUTES;
 }
 
 /**
@@ -90,25 +91,35 @@ function getPortBodyAttributes(definition: unknown): Record<string, unknown> {
  * @param group - The definition of the port group, if any.
  * @returns The tag name, or `null` when the markup has no port body.
  */
-function getPortBodyTagName(port: Record<string, unknown>, group: unknown): unknown {
-  const markup = port.markup ?? (isRecord(group) ? group.markup : null);
+function getPortBodyTagName(port: dia.Element.Port, group: dia.Element.PortGroup | undefined): string | null {
+  const markup = port.markup ?? group?.markup;
+  // A string markup is not drawn by `elementPort()`.
   if (!Array.isArray(markup)) return null;
-  const body: unknown = markup.find((node: unknown) => isRecord(node) && node.selector === PORT_BODY_SELECTOR);
-  return isRecord(body) ? body.tagName : null;
+  for (const node of markup) {
+    if (typeof node !== 'string' && node.selector === PORT_BODY_SELECTOR) return node.tagName;
+  }
+  return null;
 }
 
-function getOutlineWidth(groupAttributes: Record<string, unknown>, portAttributes: Record<string, unknown>): number {
-  const groupStyle = isRecord(groupAttributes.style) ? groupAttributes.style : {};
-  const portStyle = isRecord(portAttributes.style) ? portAttributes.style : {};
-  const { strokeWidth } = { ...groupStyle, ...portStyle };
+function getOutlineWidth(groupAttributes: PortBodyAttributes, portAttributes: PortBodyAttributes): number {
+  const { strokeWidth }: { strokeWidth?: unknown } = { ...groupAttributes.style, ...portAttributes.style };
   return isFiniteNumber(strokeWidth) && strokeWidth > 0 ? strokeWidth : 0;
 }
 
-function createPortShape(ports: unknown, portId: dia.Element.PortID): PortShape {
-  if (!isRecord(ports) || !Array.isArray(ports.items)) return NO_PORT_SHAPE;
-  const port: unknown = ports.items.find((item: unknown) => isRecord(item) && item.id === portId);
-  if (!isRecord(port)) return NO_PORT_SHAPE;
-  const group = (isRecord(ports.groups) && typeof port.group === 'string') ? ports.groups[port.group] : null;
+/**
+ * Reads the id of a port. The core types declare `Port.id` as a string,
+ * but it holds any port id (a string or a number).
+ * @param port - The port definition.
+ * @returns The id of the port, if it has one.
+ */
+function getPortId(port: dia.Element.Port): dia.Element.PortID | undefined {
+  return port.id;
+}
+
+function createPortShape(ports: Ports, portId: dia.Element.PortID): PortShape {
+  const port = ports?.items?.find((item) => getPortId(item) === portId);
+  if (!port) return NO_PORT_SHAPE;
+  const group = (port.group === undefined) ? undefined : ports?.groups?.[port.group];
   const tagName = getPortBodyTagName(port, group);
   const groupAttributes = getPortBodyAttributes(group);
   const portAttributes = getPortBodyAttributes(port);
@@ -117,7 +128,7 @@ function createPortShape(ports: unknown, portId: dia.Element.PortID): PortShape 
   return { geometry, outlineWidth: getOutlineWidth(groupAttributes, portAttributes) };
 }
 
-function getPortShapeCache(element: dia.Element, ports: unknown): PortShapeCache {
+function getPortShapeCache(element: dia.Element, ports: Ports): PortShapeCache {
   const currentCache = portShapeCaches.get(element);
   if (currentCache && currentCache.ports === ports) return currentCache;
   const cache: PortShapeCache = { ports, shapes: new Map() };
@@ -126,7 +137,7 @@ function getPortShapeCache(element: dia.Element, ports: unknown): PortShapeCache
 }
 
 function getPortShape(element: dia.Element, portId: dia.Element.PortID): PortShape {
-  const ports: unknown = element.get('ports');
+  const ports = element.get('ports');
   const cache = getPortShapeCache(element, ports);
   const cachedShape = cache.shapes.get(portId);
   if (cachedShape) return cachedShape;
