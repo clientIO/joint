@@ -254,6 +254,21 @@ describe('presets / connection-points — model geometry', () => {
     }
   });
 
+  it.each([
+    ['a single subpath', 'M -10 -10 L 10 0 L -10 10'],
+    ['several subpaths', 'M -10 -10 L 10 0 L -10 10 M 20 -2 L 24 -2 L 24 2'],
+  ])('ends on the closing edge of a path port that is not closed (%s)', (_name, shape) => {
+    // The fill closes the subpath without `Z`: the edge from (-10, 10) back to (-10, -10).
+    const context = setup(defaultElementGeometry, { shape });
+    try {
+      const line = new g.Line(new g.Point(50, 50), new g.Point(100, 50));
+      const point = boundaryPoint(line, context.elementView, context.portNode, {}, 'source', context.linkView);
+      expect(point.round(2).toString()).toBe('90@50');
+    } finally {
+      context.cleanup();
+    }
+  });
+
   it('ends on the outer edge of the port outline', () => {
     const context = setup(defaultElementGeometry, { width: 20, height: 20, outlineWidth: 6 });
     try {

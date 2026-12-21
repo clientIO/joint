@@ -22,6 +22,20 @@ const portShapeCaches = new WeakMap<dia.Element, PortShapeCache>();
 const warnedShapes = new Set<string>();
 
 /**
+ * Adds the closing edge to a subpath that does not end where it starts.
+ * A port is drawn filled, and the fill closes every subpath even without `Z`,
+ * so the outline needs that edge for a link to end on it.
+ * @param polyline - The flattened subpath, closed in place.
+ */
+function closePolyline(polyline: g.Polyline): void {
+  const { points } = polyline;
+  const start = points.at(0);
+  const end = points.at(-1);
+  if (!start || !end || start.equals(end)) return;
+  points.push(start.clone());
+}
+
+/**
  * Creates the outline of a path from its flattened subpaths. It is made of lines only,
  * so that intersecting it does not subdivide curves on every call.
  * @param polylines - The flattened subpaths.
@@ -29,6 +43,7 @@ const warnedShapes = new Set<string>();
  */
 function createOutline(polylines: g.Polyline[]): g.Shape | null {
   if (polylines.length === 0) return null;
+  for (const polyline of polylines) closePolyline(polyline);
   if (polylines.length === 1) return polylines[0];
   // The subpaths can lie next to each other (e.g. two separate boxes), so none of them
   // is the outline alone. A path keeps them all: a link ends on the one it meets first.
