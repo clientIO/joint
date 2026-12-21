@@ -1,4 +1,4 @@
-import { warnUnstableSelector } from '../dev-warnings';
+import { warnIgnoredGraphOption, warnUnstableSelector } from '../dev-warnings';
 
 let warnSpy: jest.SpyInstance;
 
@@ -69,5 +69,31 @@ describe('warnUnstableSelector', () => {
     const record = { id: 'a' };
     warnUnstableSelector('useCells', [record], [record], false);
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+});
+
+// The warning is reported once per prop for the lifetime of the module,
+// so every test below uses a name that no other test in this file uses.
+describe('warnIgnoredGraphOption', () => {
+  it('warns once per prop', () => {
+    warnIgnoredGraphOption('cellNamespace');
+    warnIgnoredGraphOption('cellNamespace');
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[GraphProvider] `cellNamespace` is ignored because a `graph` was passed in: ')
+    );
+    warnIgnoredGraphOption('layerNamespace');
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not warn in production', () => {
+    const { NODE_ENV } = process.env;
+    process.env.NODE_ENV = 'production';
+    try {
+      warnIgnoredGraphOption('cellModel');
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      process.env.NODE_ENV = NODE_ENV;
+    }
   });
 });

@@ -149,6 +149,22 @@ export function warnResizeOnAutoSizedElement(cellId: dia.Cell.ID): void {
 }
 
 /**
+ * Warns once per prop when `<GraphProvider />` is given a `graph` together with
+ * a prop that only configures the graph it creates itself (an option of the
+ * `dia.Graph` constructor). Such a prop is not applied to the graph passed in.
+ * @param name - The name of the ignored prop.
+ */
+export function warnIgnoredGraphOption(name: string): void {
+  warnOnce(
+    `ignored-graph-option:${name}`,
+    () =>
+      `[GraphProvider] \`${name}\` is ignored because a \`graph\` was passed in: ` +
+      'GraphProvider only configures a graph it creates.\n\n' +
+      `Fix: set the \`${name}\` option of that graph, or omit \`graph\` to let GraphProvider create it.`
+  );
+}
+
+/**
  * Warns once per layer when a `layers` array drops a layer that still holds
  * cells. The layer is kept rather than removed: joint-core refuses to remove a
  * non-empty layer, and moving its cells would rewrite user data. Keyed by

@@ -2,6 +2,7 @@ import type { dia } from '@joint/core';
 import React, { memo, useLayoutEffect, useRef } from 'react';
 import { useLatestRef } from '../../hooks/use-latest-ref';
 import { simpleScheduler } from '../../utils/scheduler';
+import { warnIgnoredGraphOption } from '../../utils/dev-warnings';
 import { useImperativeApi } from '../../hooks/use-imperative-api';
 import { GraphStoreContext } from '../../context';
 import { GraphStore } from '../../store';
@@ -46,6 +47,11 @@ export interface GraphProviderProps<
    * Cell namespace passed to `new dia.Graph`. Your entries are merged on top of
    * the built-ins, so JointJS shapes and the `@joint/react` {@link ElementModel}
    * / {@link LinkModel} stay available even when you register custom shapes.
+   *
+   * Ignored when a `graph` is passed in (a dev warning is logged on mount):
+   * configure that graph instead. Its namespace is used as it is, so it has to
+   * contain the built-in entries too - they are merged only into a graph the
+   * provider creates.
    * @default JointJS `shapes` plus the `@joint/react` cell models
    */
   readonly cellNamespace?: unknown;
@@ -55,6 +61,9 @@ export interface GraphProviderProps<
    * `type` you registered here to use your own `dia.GraphLayer` subclass, and
    * register its view as `<type>View` in the `<Paper>` `layerViewNamespace`
    * (JointJS resolves layer views by that name).
+   *
+   * Ignored when a `graph` is passed in (a dev warning is logged on mount):
+   * set the `layerNamespace` option of that graph instead.
    * @default JointJS built-in layer models
    */
   readonly layerNamespace?: unknown;
@@ -62,6 +71,9 @@ export interface GraphProviderProps<
    * Base model class used for every cell the graph constructs from JSON. Maps to
    * the (deprecated) `cellModel` option of `dia.Graph`; prefer `cellNamespace`,
    * which registers shapes by `type` and supports per-type model classes.
+   *
+   * Ignored when a `graph` is passed in (a dev warning is logged on mount):
+   * set the `cellModel` option of that graph instead.
    * @see [`dia.Graph`](https://docs.jointjs.com/api/dia/Graph)
    */
   readonly cellModel?: typeof dia.Cell;
@@ -202,6 +214,12 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
       onLoad() {
         const shouldSeed = !graph || !hasSeededExternalGraphRef.current;
         hasSeededExternalGraphRef.current = !!graph;
+        // With a `store`, the store's graph is used and the `graph` prop is not the reason.
+        if (graph && !store) {
+          if (cellNamespace !== undefined) warnIgnoredGraphOption('cellNamespace');
+          if (layerNamespace !== undefined) warnIgnoredGraphOption('layerNamespace');
+          if (cellModel !== undefined) warnIgnoredGraphOption('cellModel');
+        }
         const graphStore =
           store ??
           new GraphStore<ElementJSONInit, LinkJSONInit>({
