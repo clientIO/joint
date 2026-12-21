@@ -1,5 +1,5 @@
 import { g, V, type dia } from '@joint/core';
-import type { ElementPresetAttributes } from './element-attributes';
+import type { ElementAttributes, ElementPresetAttributes } from './element-attributes';
 import { defaultPortStyle, type ElementPort } from './element-ports';
 
 const PATH_PRECISION = 2;
@@ -19,6 +19,8 @@ const NO_PORT_SHAPE: PortShape = { geometry: null, outlineWidth: 0 };
 
 const portShapeCaches = new WeakMap<dia.Element, PortShapeCache>();
 
+const warnedShapes = new Set<string>();
+
 /**
  * Creates the outline of a path from its flattened subpaths. It is made of lines only,
  * so that intersecting it does not subdivide curves on every call.
@@ -33,10 +35,44 @@ function createOutline(polylines: g.Polyline[]): g.Shape | null {
   return new g.Path(polylines);
 }
 
+/**
+ * Warns once per shape when the `shape` of a `portMap` port is not valid SVG
+ * path data. The browser still draws what it can, but links end on the
+ * rectangle of the port instead of its shape. Dev-only.
+ * It is not part of `utils/dev-warnings`, which imports the paper and with it the presets.
+ * @param shape - The shape that could not be turned into a path.
+ */
+function warnInvalidPortShape(shape: unknown): void {
+  if (process.env.NODE_ENV === 'production') return;
+  const key = String(shape);
+  if (warnedShapes.has(key)) return;
+  warnedShapes.add(key);
+  console.warn(
+    `[elementPort] The port shape "${key}" is not valid SVG path data. ` +
+      'Links connected to the port end on its rectangle instead of its shape.\n\n' +
+      'Fix: use \'ellipse\', \'rect\' or the `d` attribute of an SVG path.'
+  );
+}
+
+/**
+ * Creates the outline of a port drawn as a path. This runs while links are
+ * rendered, so invalid path data must not throw: the port then has no geometry
+ * of its own and links end on its rectangle.
+ * @param pathData - The `d` attribute of the port path.
+ * @returns The outline, or `null` when the path data is not valid.
+ */
 function createPathGeometry(pathData: string): g.Shape | null {
-  // Path data that cannot be parsed is normalized to an empty path (no outline).
-  const path = new g.Path(V.normalizePathData(pathData));
-  return createOutline(path.toPolylines({ precision: PATH_PRECISION }) ?? []);
+  let outline: g.Shape | null = null;
+  try {
+    const path = new g.Path(V.normalizePathData(pathData));
+    outline = createOutline(path.toPolylines({ precision: PATH_PRECISION }) ?? []);
+  } catch {
+    // Broken numbers (e.g. `L 10 - 5`) or a value that is not a string make
+    // the path constructor throw. Path data that is merely unknown does not
+    // throw: it is normalized to an empty path.
+  }
+  if (!outline) warnInvalidPortShape(pathData);
+  return outline;
 }
 
 /**
@@ -80,9 +116,9 @@ function createPortShape({ portMap, portStyle }: ElementPresetAttributes, portId
  * @param portId - The id of its port.
  * @returns The port shape, without a geometry for a port that is not in the `portMap`.
  */
-function getPortShape(element: dia.Element, portId: dia.Element.PortID): PortShape {
-  const portMap: ElementPresetAttributes['portMap'] = element.get('portMap');
-  const portStyle: ElementPresetAttributes['portStyle'] = element.get('portStyle');
+function getPortShape(element: dia.Element<ElementAttributes>, portId: dia.Element.PortID): PortShape {
+  const portMap = element.get('portMap');
+  const portStyle = element.get('portStyle');
   let cache = portShapeCaches.get(element);
   if (!cache || cache.portMap !== portMap || cache.portStyle !== portStyle) {
     cache = { portMap, portStyle, shapes: new Map() };

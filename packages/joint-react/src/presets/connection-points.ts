@@ -45,32 +45,42 @@ function portGeometryPoint(element: dia.Element, portId: dia.Element.PortID, lin
  * `outlineWidth` moves the point to the outer edge of its outline.
  * @param line - The end segment of the link, ending at the anchor.
  * @param endView - The view of the connected cell.
- * @param endMagnet - The connected magnet.
+ * @param portId - The id of the connected port, or `null` for the root magnet.
  * @returns The connection point, or `null` when the line does not meet the geometry.
  */
-function modelGeometryPoint(line: g.Line, endView: dia.CellView, endMagnet: SVGElement): g.Point | null {
+function modelGeometryPoint(line: g.Line, endView: dia.CellView, portId: dia.Element.PortID | null): g.Point | null {
   if (!(endView instanceof dia.ElementView)) return null;
   const element = endView.model;
-  if (endMagnet === endView.el) return element.getGeometryIntersection(line);
-  const portId = endView.findNodePortId(endMagnet);
-  if (portId === null || !element.hasPort(portId)) return null;
+  if (portId === null) return element.getGeometryIntersection(line);
   const point = portGeometryPoint(element, portId, line);
   return point && withPortOutline(point, line, getPortOutlineWidth(element, portId));
 }
 
 /**
- * Tells whether the link end takes its shape from the model geometry (see
- * `graph.getElementGeometry()` and `graph.getPortGeometry()`) instead of measuring
- * a DOM node. It does when the magnet is the root of the element (portal wrapper)
- * or a default port magnet (a node with a `port` attribute). Any other magnet is
- * a custom sub-element registered via `selectorRef`, which the model does not describe.
+ * Finds the port of the model the magnet stands for: a default port magnet
+ * (a node with a `port` attribute) whose port exists on the element.
  * @param endView - The view of the connected cell.
  * @param endMagnet - The connected magnet.
- * @returns `true` for the root and the default port magnets.
+ * @returns The id of the port, or `null` when the model has no such port.
+ */
+function findModelPortId(endView: dia.CellView, endMagnet: SVGElement): dia.Element.PortID | null {
+  if (!(endView instanceof dia.ElementView) || !endMagnet.getAttribute('port')) return null;
+  const portId = endView.findNodePortId(endMagnet);
+  return (portId !== null && endView.model.hasPort(portId)) ? portId : null;
+}
+
+/**
+ * Tells whether the link end takes its shape from the model geometry (see
+ * `graph.getElementGeometry()` and `graph.getPortGeometry()`) instead of measuring
+ * a DOM node. It does when the magnet is the root of the cell (portal wrapper)
+ * or a port magnet of a port that exists on the model. Any other magnet is a node
+ * the model does not describe (e.g. a sub-element registered via `selectorRef`).
+ * @param endView - The view of the connected cell.
+ * @param endMagnet - The connected magnet.
+ * @returns `true` for the root magnet and for the magnets of the model ports.
  */
 function usesModelGeometry(endView: dia.CellView, endMagnet: SVGElement): boolean {
-  if (endMagnet === endView.el) return true;
-  return Boolean(endMagnet.getAttribute('port'));
+  return endMagnet === endView.el || findModelPortId(endView, endMagnet) !== null;
 }
 
 /**
@@ -78,8 +88,8 @@ function usesModelGeometry(endView: dia.CellView, endMagnet: SVGElement): boolea
  *
  * Uses the model geometry (see `graph.getElementGeometry()`) for:
  * - The root element (portal wrapper)
- * - Default port magnets (elements with a `port` attribute), so a link ends
- *   on the boundary of the port shape
+ * - Default port magnets (nodes with a `port` attribute) of the ports that
+ *   exist on the model, so a link ends on the boundary of the port shape
  *
  * Falls back to `rectangle` (model geometry) when the link does not intersect it.
  * A port with an `outlineWidth` moves the point to the outer edge of its outline.
@@ -100,16 +110,19 @@ export const boundaryPoint: connectionPoints.ConnectionPoint = (
   endType,
   linkView,
 ) => {
-  if (usesModelGeometry(endView, endMagnet)) {
-    // The root and the default ports are described by the model geometry,
+  const isRootMagnet = endMagnet === endView.el;
+  // The port is looked up once, here, and reused below.
+  const portId = isRootMagnet ? null : findModelPortId(endView, endMagnet);
+  if (isRootMagnet || portId !== null) {
+    // The root and the model ports are described by the model geometry,
     // so the link ends on the shape itself (ellipse, rhombus, port shape...).
-    const point = modelGeometryPoint(endPathSegmentLine, endView, endMagnet);
+    const point = modelGeometryPoint(endPathSegmentLine, endView, portId);
     if (point) {
       return point;
     }
-    // The geometry always exists, but the end segment does not cross it
-    // (e.g. the anchor lies outside a rectangular port): end the link on
-    // the rectangle of the model instead. No DOM node is measured here either.
+    // The end segment does not cross the shape (e.g. the anchor lies outside
+    // a rectangular port), or the end is not an element: end the link on the
+    // rectangle of the model instead. No DOM node is measured here either.
     return connectionPoints.rectangle(endPathSegmentLine, endView, endMagnet, MODEL_GEOMETRY_OPTIONS, endType, linkView);
   } else {
     // A custom magnet (`selectorRef`) has no model geometry: measure its DOM node.

@@ -1,4 +1,4 @@
-import { dia, g, shapes } from '@joint/core';
+import { connectionPoints, dia, g, shapes } from '@joint/core';
 import { defaultElementGeometry, getPortOutlineWidth } from '../element-geometry';
 import { elementPorts, type ElementPort } from '../element-ports';
 import { elementAttributes } from '../element-attributes';
@@ -118,16 +118,45 @@ describe('presets / element-geometry', () => {
     expect(getPortOutlineWidth(element, 'out')).toBe(0);
   });
 
-  it('uses the default geometry for a port with an invalid path', () => {
-    const element = createElement({ out: { shape: 'not a path', width: 20, height: 10 } });
-    expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
+  it('uses the default geometry for a port with invalid path data, and warns once', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      // Unknown data is normalized to an empty path; broken numbers and a value
+      // that is not a string make the path constructor throw.
+      const invalidShapes: unknown[] = ['not a path', '', 'M 0 0 L 10 - 5 Z', 'M 0 0 L 10 . Z', 'M 0 0 L 1e400 0', [[1]]];
+      for (const shape of invalidShapes) {
+        const element = createElement({ out: { shape: shape as string, width: 20, height: 10 } });
+        expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
+        // The result is cached: the path is not parsed (and reported) again.
+        expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
+      }
+      expect(warn).toHaveBeenCalledTimes(invalidShapes.length);
+      expect(warn.mock.calls[2][0]).toContain('"M 0 0 L 10 - 5 Z" is not valid SVG path data');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
-  it('uses the default geometry for an empty path and for unknown ports', () => {
-    const element = createElement({ out: { shape: '' } });
-    expect(defaultElementGeometry({ model: element, port: 'out' })).toBeNull();
+  it('uses the default geometry for unknown ports', () => {
+    const element = createElement({ out: {} });
     expect(defaultElementGeometry({ model: element, port: 'unknown' })).toBeNull();
     expect(defaultElementGeometry({ model: createElement(), port: 'out' })).toBeNull();
+  });
+
+  it('writes the source of the ports next to the ports', () => {
+    const size = { width: 100, height: 100 };
+    // The port style is written even when missing, so that it is cleared on a model that has one.
+    const mapped = elementAttributes({ size, portMap: { out: {} } });
+    expect('portStyle' in mapped).toBe(true);
+    expect(mapped.portStyle).toBeUndefined();
+    // Native ports are not generated from a port map.
+    const native = elementAttributes({ size, ports: elementPorts({ out: {} }) });
+    expect('portMap' in native).toBe(true);
+    expect(native.portMap).toBeUndefined();
+    // Nothing is written for an element that does not define its ports.
+    const plain = elementAttributes({ size });
+    expect('portMap' in plain).toBe(false);
+    expect('portStyle' in plain).toBe(false);
   });
 
   it('caches the port geometry until the port map changes', () => {
@@ -301,6 +330,23 @@ describe('presets / connection-points — model geometry', () => {
       const point = boundaryPoint(line, context.elementView, context.elementView.el, {}, 'source', context.linkView);
       expect(point.round(2).toString()).toBe('100@50');
     } finally {
+      context.cleanup();
+    }
+  });
+
+  it('measures the DOM node of a port magnet whose port is not on the model', () => {
+    const context = setup(defaultElementGeometry);
+    const boundary = jest.spyOn(connectionPoints, 'boundary');
+    try {
+      const line = new g.Line(new g.Point(200, 50), new g.Point(100, 50));
+      boundaryPoint(line, context.elementView, context.portNode, {}, 'source', context.linkView);
+      expect(boundary).not.toHaveBeenCalled();
+      // A node with a `port` attribute the model knows nothing about.
+      context.portNode.setAttribute('port', 'unknown');
+      boundaryPoint(line, context.elementView, context.portNode, {}, 'source', context.linkView);
+      expect(boundary).toHaveBeenCalledTimes(1);
+    } finally {
+      boundary.mockRestore();
       context.cleanup();
     }
   });
