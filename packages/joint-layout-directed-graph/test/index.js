@@ -1367,6 +1367,42 @@ QUnit.module('DirectedGraph', function(hooks) {
             assert.equal(calls[0].x, graph.getCell('b').position().x);
         });
 
+        QUnit.test('should not return the rank `-0`', function(assert) {
+
+            graph.resetCells([
+                createElement('a', -0.4),
+                createElement('b', 1)
+            ]);
+
+            const { ranks } = layout();
+
+            assert.ok(Object.is(ranks[0].rank, 0));
+        });
+
+        QUnit.test('should lay out an element exported without an object', function(assert) {
+
+            ['fixed', 'network-simplex'].forEach((ranker) => {
+
+                graph.resetCells([
+                    createElement('a', 0),
+                    createElement('b', 1),
+                    createElement('c', 2),
+                    createLink('ab', 'a', 'b')
+                ]);
+
+                const positioned = [];
+                const { ranks } = layout({
+                    ranker,
+                    exportElement: (element) => ((element.id === 'c') ? undefined : { ...element.size(), rank: element.get('rank') }),
+                    setPosition: (element) => positioned.push(element.id)
+                });
+
+                assert.deepEqual(positioned.sort(), ['a', 'b', 'c'], ranker);
+                assert.ok(ranks.length > 0, ranker);
+                ranks.forEach(({ start, end }) => assert.ok(Number.isFinite(start) && Number.isFinite(end), ranker));
+            });
+        });
+
         QUnit.test('should return the `ranks` when there is no room between the ranks', function(assert) {
 
             ['TB', 'BT', 'LR', 'RL'].forEach((rankDir) => {

@@ -26,7 +26,9 @@ function getNodeRanks(glGraph) {
     const dagreRanks = new Map();
     glGraph.nodes().forEach((nodeId) => {
         if (glGraph.children(nodeId).length > 0) return;
-        dagreRanks.set(nodeId, glGraph.node(nodeId).rank);
+        // Dagre does not lay out a node exported without an object.
+        const glNode = glGraph.node(nodeId);
+        if (glNode) dagreRanks.set(nodeId, glNode.rank);
     });
     return compactRanks(dagreRanks);
 }

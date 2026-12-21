@@ -3,6 +3,8 @@ import { util } from '@joint/core';
 // The `ranksep` dagre uses when none is given.
 const DAGRE_RANK_SEP = 50;
 
+const UNSUPPORTED_DAGRE_ERROR = 'DirectedGraph: the `fixed` ranker does not support the installed version of dagre.';
+
 // Numbers the ranks of the nodes from 0 without gaps, in the order of the ranks.
 export function compactRanks(ranks) {
 
@@ -36,10 +38,11 @@ export function prepareFixedRanks(glGraph) {
     glGraph.nodes().forEach((nodeId) => {
         // The ranks are assigned by the ranker function only. The `glNode` is copied,
         // so the object returned by `exportElement()` keeps its rank.
-        const { rank, ...glNode } = glGraph.node(nodeId);
+        const { rank, ...glNode } = glGraph.node(nodeId) || {};
         glGraph.setNode(nodeId, glNode);
         if (glGraph.children(nodeId).length > 0) return;
-        ranks.set(nodeId, Number.isFinite(rank) ? Math.round(rank) : 0);
+        // `|| 0` to avoid the rank `-0`
+        ranks.set(nodeId, Number.isFinite(rank) ? (Math.round(rank) || 0) : 0);
     });
 
     const sameRankEdges = [];
@@ -73,8 +76,10 @@ export function getRankExtents(glGraph, ranks, rankDir) {
     const extents = new Map();
     ranks.forEach((rank, nodeId) => {
         const glNode = glGraph.node(nodeId);
-        const start = glNode[axis] - glNode[dimension] / 2;
-        const end = glNode[axis] + glNode[dimension] / 2;
+        // A node exported without a size has none.
+        const size = glNode[dimension] || 0;
+        const start = glNode[axis] - size / 2;
+        const end = glNode[axis] + size / 2;
         const extent = extents.get(rank);
         if (extent) {
             extent.start = Math.min(extent.start, start);
@@ -178,7 +183,8 @@ function addEmptyRanks(glGraph, ranks, size, rankDir) {
         const glNode = glGraph.node(nodeId);
         const [startOffset, endOffset] = getOffsets(nodeId);
         glNode[axis] += (startOffset + endOffset) / 2;
-        glNode[dimension] += endOffset - startOffset;
+        // Only a cluster over an empty rank gets larger.
+        if (endOffset > startOffset) glNode[dimension] += endOffset - startOffset;
     });
 
     glGraph.edges().forEach((edge) => {
@@ -214,6 +220,8 @@ function createFixedRanker(ranks) {
 
     return function(layoutGraph) {
         const { nestingRoot, nodeRankFactor = 1 } = layoutGraph.graph();
+        // The ranker relies on how dagre nests the clusters, which is not a part of its API.
+        if (nestingRoot === undefined) throw new Error(UNSUPPORTED_DAGRE_ERROR);
         // Dagre multiplies the length of every edge by 2 (to make room for edge labels)
         // and by `nodeRankFactor` (to make room for the borders of nested clusters).
         const scale = 2 * nodeRankFactor;
@@ -231,7 +239,7 @@ function createFixedRanker(ranks) {
                 collectTopBorders(childId);
             });
         };
-        if (nestingRoot !== undefined) collectTopBorders(nestingRoot);
+        collectTopBorders(nestingRoot);
         const borderRanks = new Map();
         const getRank = (nodeId) => {
             if (ranks.has(nodeId)) return scale * ranks.get(nodeId);
@@ -246,13 +254,12 @@ function createFixedRanker(ranks) {
         layoutGraph.nodes().forEach((nodeId) => {
             if (nodeId === nestingRoot) return;
             const rank = getRank(nodeId);
+            if (!Number.isFinite(rank)) throw new Error(UNSUPPORTED_DAGRE_ERROR);
             layoutGraph.node(nodeId).rank = rank;
             minRank = Math.min(minRank, rank);
         });
-        if (nestingRoot !== undefined) {
-            // The root of the nesting graph has to be ranked before all the nodes.
-            layoutGraph.node(nestingRoot).rank = Number.isFinite(minRank) ? minRank - 1 : 0;
-        }
+        // The root of the nesting graph has to be ranked before all the nodes.
+        layoutGraph.node(nestingRoot).rank = Number.isFinite(minRank) ? minRank - 1 : 0;
     };
 }
 

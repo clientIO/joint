@@ -22,6 +22,9 @@ export namespace DirectedGraph {
          * (elements with embedded children), which are ranked by their children.
          * It is rounded to the nearest integer; a missing, non-numeric or non-finite rank is 0.
          * The empty ranks between the first and the last rank are kept (see `emptyRankSize`).
+         * The ranks are meant to be small integers close to each other: the size of the layout
+         * and of the `ranks` it returns grows with the span between the first and the last rank.
+         * Note that a single element without a rank (rank 0) can make that span large.
          */
         rank?: number;
     }
