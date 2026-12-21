@@ -1,5 +1,19 @@
 # @joint/core
 
+## 4.3.6
+
+### Patch Changes
+
+- dia.CellView - add the missing `selectors` property to the type definitions (2cec3ed7)
+- THIRD-PARTY-NOTICES - add the notices of the third-party code included in the package (a85c0ac1)
+- dia.Element - fix `removePorts()` to return the element when called with an empty array (8e90596e)
+- dia.Element - fix `removePorts()` to leave the passed options unmodified (8e90596e)
+- Geometry - speed up `Curve.throughPoints()` and the creation of path segments (703a69f1)
+- dia.Paper - add the missing `initializeUnmounted` option to the `ViewManagementOptions` type (2cec3ed7)
+- dia.Paper - make `prioritizeCellViewMount()` and `prioritizeCellViewUnmount()` public in the type definitions (2cec3ed7)
+- util - speed up `uuid()` (703a69f1)
+- Vectorizer - speed up `transformRect()` (bb69fea2)
+
 ## 4.3.5
 
 ### Patch Changes

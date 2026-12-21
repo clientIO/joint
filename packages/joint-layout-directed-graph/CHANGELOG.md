@@ -1,5 +1,13 @@
 # @joint/layout-directed-graph
 
+## 4.3.6
+
+### Patch Changes
+
+- layout.DirectedGraph - fix `toGraphLib()` and `layout()` to skip a link that ends at a point instead of dropping every cell after it (5be6f570)
+- Updated dependencies (2cec3ed7, a85c0ac1, 8e90596e, 703a69f1, bb69fea2)
+  - @joint/core@4.3.6
+
 ## 4.3.5
 
 ### Patch Changes
