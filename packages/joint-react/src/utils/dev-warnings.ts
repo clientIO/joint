@@ -149,6 +149,19 @@ export function warnResizeOnAutoSizedElement(cellId: dia.Cell.ID): void {
 }
 
 /**
+ * Warns once when `<GraphProvider />` gets both a `graph` and the
+ * `elementGeometry` prop. The geometry is an option of the graph constructor,
+ * so it cannot be applied to a graph that already exists. Dev-only.
+ */
+export function warnElementGeometryIgnored(): void {
+  warnOnce('element-geometry-ignored', () => (
+    '[GraphProvider] `elementGeometry` is ignored because a `graph` was passed in.\n\n' +
+    'Fix: set the `getElementGeometry` option of that graph instead — ' +
+    'new dia.Graph({}, { getElementGeometry }).'
+  ));
+}
+
+/**
  * Warns once per layer when a `layers` array drops a layer that still holds
  * cells. The layer is kept rather than removed: joint-core refuses to remove a
  * non-empty layer, and moving its cells would rewrite user data. Keyed by
