@@ -5,7 +5,8 @@
  * when it shows the tree, while component state survives. The diagram has to
  * come back from that, whether the boundary is above `<GraphProvider>` or
  * inside it around `<Paper>`: no crash, the same graph store and graph, the
- * user's edits kept, and what changed in the graph while hidden shown.
+ * user's edits kept, and what changed in the graph while hidden shown. A
+ * controlled diagram shows the parent's `cells`.
  *
  * Rendered with a plain `createRoot` outside `act()`, like a browser: inside
  * `act()` React flushes a reveal in one synchronous pass, which hides the
@@ -19,7 +20,8 @@ import { GraphProvider } from '../graph-provider';
 import { Paper } from '../../paper/paper';
 import { useGraph } from '../../../hooks/use-graph';
 import { useGraphStore } from '../../../hooks/use-graph-store';
-import { DEFAULT_CELL_NAMESPACE } from '../../../store/graph-store';
+import { useOnElementsMeasured } from '../../../hooks/use-on-elements-measured';
+import { DEFAULT_CELL_NAMESPACE, type GraphStore } from '../../../store/graph-store';
 import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../../mvc/link-model';
 import type { CellRecord } from '../../../types/cell.types';
@@ -68,12 +70,28 @@ function noop() {}
 /** The graph the mounted diagram last rendered against. */
 let capturedGraph: dia.Graph | null = null;
 /** The graph store the mounted diagram last rendered against. */
-let capturedStore: unknown = null;
+let capturedStore: GraphStore | null = null;
 
 /** The cells the controlled diagram's parent last rendered with. */
 let capturedParentCells: readonly CellRecord[] = [];
 /** Sets the cells of the controlled diagram's parent. */
 let setParentCells: (cells: readonly CellRecord[]) => void = noop;
+
+/** What a click on the hide button does. */
+let onHideClick: () => void = noop;
+
+/**
+ * A button outside the hiding boundary. A click is a discrete event: React
+ * commits the hide it starts in one go, passive cleanups included, on the
+ * first microtask after the click.
+ */
+function handleHideClick() {
+  onHideClick();
+}
+
+function HideButton() {
+  return <button type="button" data-testid="hide" onClick={handleHideClick} />;
+}
 
 /** The papers the `<Paper>` ref was set to, in order. */
 const exposedPapers: dia.Paper[] = [];
@@ -139,6 +157,15 @@ function Presence({ connection }: Readonly<{ connection: Connection }>) {
   return <span data-testid="presence">presence</span>;
 }
 
+/** The `isInitial` of each measured event of the mounted diagram, in order. */
+const measuredEvents: boolean[] = [];
+function MeasuredRecorder() {
+  useOnElementsMeasured(({ isInitial }) => {
+    measuredEvents.push(isInitial);
+  });
+  return null;
+}
+
 function GraphCapture() {
   capturedStore = useGraphStore();
   capturedGraph = useGraph().graph;
@@ -177,7 +204,12 @@ function ActivityHost({ children }: Readonly<{ children: ReactNode }>) {
   setIsActivityVisible = setIsVisible;
   if (!isActivityComponent(activityExport)) return children;
   const Activity = activityExport;
-  return <Activity mode={isVisible ? 'visible' : 'hidden'}>{children}</Activity>;
+  return (
+    <>
+      <HideButton />
+      <Activity mode={isVisible ? 'visible' : 'hidden'}>{children}</Activity>
+    </>
+  );
 }
 
 /** Where the hiding boundary is: around the whole provider, or inside it around the paper. */
@@ -195,7 +227,9 @@ interface DiagramProps {
 function Diagram({ boundary, hide, connection, graph, paperRef }: Readonly<DiagramProps>) {
   const shown = (
     <>
-      <Paper style={PAPER_STYLE} renderElement={renderNode} ref={paperRef} />
+      <Paper style={PAPER_STYLE} renderElement={renderNode} ref={paperRef}>
+        <MeasuredRecorder />
+      </Paper>
       <Presence connection={connection} />
     </>
   );
@@ -231,7 +265,12 @@ function ControlledCellsDiagram({ connection }: Readonly<{ connection: Connectio
 }
 
 function withSuspense(children: ReactNode) {
-  return <Suspense fallback={<i data-testid="fallback">loading</i>}>{children}</Suspense>;
+  return (
+    <>
+      <HideButton />
+      <Suspense fallback={<i data-testid="fallback">loading</i>}>{children}</Suspense>
+    </>
+  );
 }
 
 function withActivity(children: ReactNode) {
@@ -256,6 +295,18 @@ async function waitUntil(predicate: () => boolean, description: string) {
 
 function query(container: HTMLElement, testId: string) {
   return container.querySelector(`[data-testid="${testId}"]`);
+}
+
+/**
+ * Clicks the hide button.
+ * @param container - The container of the rendered tree.
+ * @param onClick - What the click does.
+ */
+function clickHideButton(container: HTMLElement, onClick: () => void) {
+  const button = query(container, 'hide');
+  if (!(button instanceof HTMLButtonElement)) throw new Error('The hide button is not rendered');
+  onHideClick = onClick;
+  button.click();
 }
 
 /** Waits long enough for passive effects and the paper's async render to flush. */
@@ -339,6 +390,8 @@ interface Hider {
   readonly name: string;
   readonly hide: (children: ReactNode) => ReactNode;
   readonly hideDiagram: (connection: Connection, container: HTMLElement) => Promise<void>;
+  /** Starts hiding the diagram, for a click handler: React hides it on a later microtask. */
+  readonly startHiding: (connection: Connection) => void;
   readonly showDiagram: (connection: Connection) => void;
 }
 
@@ -348,6 +401,9 @@ const SUSPENSE_HIDER: Hider = {
   async hideDiagram(connection, container) {
     connection.disconnect();
     await waitUntil(() => query(container, 'fallback') !== null, 'the fallback is shown');
+  },
+  startHiding(connection) {
+    connection.disconnect();
   },
   showDiagram(connection) {
     connection.connect();
@@ -360,6 +416,9 @@ const ACTIVITY_HIDER: Hider = {
   async hideDiagram(_connection, container) {
     setIsActivityVisible(false);
     await waitUntil(() => isNotShown(query(container, 'presence')), 'the diagram is hidden');
+  },
+  startHiding() {
+    setIsActivityVisible(false);
   },
   showDiagram() {
     setIsActivityVisible(true);
@@ -383,6 +442,8 @@ function describeHidingBoundary(hider: Hider) {
     capturedStore = null;
     capturedParentCells = [];
     exposedPapers.length = 0;
+    measuredEvents.length = 0;
+    onHideClick = noop;
     isActivityInitiallyVisible = true;
     previousActEnvironment = Reflect.get(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', false);
@@ -425,6 +486,26 @@ function describeHidingBoundary(hider: Hider) {
     );
 
     it.each(BOUNDARIES)(
+      `shows the diagram again after ${hider.name} (%s) hid it from a click`,
+      async (boundary) => {
+        const connection = createConnection();
+        root = renderTree(
+          container,
+          <Diagram boundary={boundary} hide={hider.hide} connection={connection} />,
+          isStrict
+        );
+        await waitForDiagram(container);
+
+        clickHideButton(container, () => hider.startHiding(connection));
+        await settle();
+        hider.showDiagram(connection);
+        await waitForDiagram(container);
+
+        expect(errorText(container)).toBeNull();
+      }
+    );
+
+    it.each(BOUNDARIES)(
       `shows the cells the graph gained and lost while ${hider.name} (%s) hid the diagram`,
       async (boundary) => {
         const connection = createConnection();
@@ -454,7 +535,36 @@ function describeHidingBoundary(hider: Hider) {
       }
     );
 
-    it(`keeps a cell added while ${hider.name} hid a controlled diagram`, async () => {
+    it.each(BOUNDARIES)(
+      `measures the elements added after ${hider.name} (%s) showed the diagram again`,
+      async (boundary) => {
+        const connection = createConnection();
+        root = renderTree(
+          container,
+          <Diagram boundary={boundary} hide={hider.hide} connection={connection} />,
+          isStrict
+        );
+        await waitForDiagram(container);
+        await waitUntil(() => measuredEvents.length > 0, 'the diagram is measured');
+        const graph = capturedGraph;
+        if (!graph) throw new Error('The diagram did not mount');
+
+        await hider.hideDiagram(connection, container);
+        hider.showDiagram(connection);
+        await waitForDiagram(container);
+        await settle();
+        const eventsBeforeAdd = measuredEvents.length;
+
+        graph.addCell({ ...HIDDEN_CELL, id: 'x' });
+        await waitUntil(
+          () => measuredEvents.length > eventsBeforeAdd,
+          'the added element is measured'
+        );
+        expect(measuredEvents.at(-1)).toBe(false);
+      }
+    );
+
+    it(`applies the parent's cells over a cell added while ${hider.name} hid a controlled diagram`, async () => {
       const connection = createConnection();
       root = renderTree(
         container,
@@ -470,23 +580,67 @@ function describeHidingBoundary(hider: Hider) {
 
       await hider.hideDiagram(connection, container);
       graph.addCell({ ...HIDDEN_CELL, id: 'x' });
-      const hiddenCell = graph.getCell('x');
       hider.showDiagram(connection);
-      await waitForDiagram(container, ['a', 'b', 'x']);
+      await waitForDiagram(container);
       await settle();
 
-      // The parent adopts the cell instead of the provider removing and re-adding it.
-      expect(graph.getCell('x')).toBe(hiddenCell);
-      expect(capturedParentCells.map((cell) => cell.id)).toContain('x');
-
-      expect(new Set(graph.getCells().map((cell) => cell.id))).toEqual(
-        new Set(['a', 'b', 'l', 'x'])
-      );
+      expect(new Set(graph.getCells().map((cell) => cell.id))).toEqual(new Set(['a', 'b', 'l']));
+      expect(capturedParentCells.map((cell) => cell.id)).not.toContain('x');
       expect(graph.getCell('a').get('position')).toEqual(MOVED_POSITION);
     });
 
-    // Regression: showing the diagram again reported cells that had not
-    // changed, and the parent answered with the cells it held before.
+    it(`keeps an edit made in the click that hid ${hider.name} around a controlled diagram`, async () => {
+      const connection = createConnection();
+      root = renderTree(
+        container,
+        hider.hide(<ControlledCellsDiagram connection={connection} />),
+        isStrict
+      );
+      await waitForDiagram(container);
+      const graph = capturedGraph;
+      if (!graph) throw new Error('The diagram did not mount');
+
+      clickHideButton(container, () => {
+        hider.startHiding(connection);
+        graph.getCell('a').set('position', MOVED_POSITION);
+      });
+      await settle();
+      hider.showDiagram(connection);
+      await waitForDiagram(container);
+      await settle();
+
+      expect(graph.getCell('a').get('position')).toEqual(MOVED_POSITION);
+      expect(capturedParentCells.find((cell) => cell.id === 'a')).toMatchObject({
+        position: MOVED_POSITION,
+      });
+    });
+
+    it(`keeps a drag ${hider.name} cut short in a controlled diagram`, async () => {
+      const connection = createConnection();
+      root = renderTree(
+        container,
+        hider.hide(<ControlledCellsDiagram connection={connection} />),
+        isStrict
+      );
+      await waitForDiagram(container);
+      const graph = capturedGraph;
+      if (!graph) throw new Error('The diagram did not mount');
+
+      graph.startBatch('drag');
+      graph.getCell('a').set('position', MOVED_POSITION);
+      await settle();
+      await hider.hideDiagram(connection, container);
+      graph.stopBatch('drag');
+      hider.showDiagram(connection);
+      await waitForDiagram(container);
+      await settle();
+
+      expect(graph.getCell('a').get('position')).toEqual(MOVED_POSITION);
+      expect(capturedParentCells.find((cell) => cell.id === 'a')).toMatchObject({
+        position: MOVED_POSITION,
+      });
+    });
+
     it(`keeps the cells the parent set while ${hider.name} hid a controlled diagram`, async () => {
       const connection = createConnection();
       root = renderTree(
@@ -594,6 +748,7 @@ function describeHidingBoundary(hider: Hider) {
     root = null;
     await settle();
     expect(countListeners(graph)).toBe(listenersBeforeMount);
+    expect(capturedStore?.paperStores.size).toBe(0);
   });
 
   it(`releases an external graph when the provider unmounts while ${hider.name} hides it`, async () => {
@@ -617,6 +772,7 @@ function describeHidingBoundary(hider: Hider) {
     root = null;
     await settle();
     expect(countListeners(graph)).toBe(listenersBeforeMount);
+    expect(capturedStore?.paperStores.size).toBe(0);
   });
 }
 

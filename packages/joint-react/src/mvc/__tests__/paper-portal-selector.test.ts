@@ -30,7 +30,6 @@ describe('PaperView / portalSelector overrides', () => {
 
   afterEach(() => {
     paper?.remove();
-    graphStore?.destroy(false);
     container?.remove();
   });
 

@@ -28,7 +28,6 @@ describe('PaperStore — externalPaper adoption', () => {
     expect(setPaperViewsSpy).toHaveBeenCalledWith('test-paper', sample);
 
     paperStore.destroy();
-    graphStore.destroy(true);
   });
 });
 
@@ -67,7 +66,6 @@ describe('PaperStore — afterRender re-entrance guard', () => {
     expect(checkPendingLinks).toHaveBeenCalledTimes(1);
 
     paperStore.destroy();
-    graphStore.destroy(false);
   });
 });
 
@@ -106,6 +104,5 @@ describe('PaperStore.addPendingLinkChanges + flush', () => {
 
     expect(setPaperViewsSpy).toHaveBeenCalled();
     paperStore.destroy();
-    graphStore.destroy(false);
   });
 });

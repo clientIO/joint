@@ -57,7 +57,9 @@ export interface GraphProviderProps<
    */
   readonly autoSizeOrigin?: AutoSizeOrigin;
   /**
-   * Pre-built `GraphStore` instance. When provided, GraphProvider does not own its lifecycle.
+   * Pre-built `GraphStore` instance, used instead of creating one. The provider
+   * connects it while shown and disconnects it when hidden or unmounted, so give
+   * a store to one provider at a time.
    * @hidden
    */
   readonly store?: GraphStore<Element, Link>;
@@ -141,8 +143,18 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
       })
   );
 
-  // Registered before the store connects, so the changes it catches up with
-  // on connect reach the current props.
+  // The store listens to the graph only while the provider is shown. A
+  // `<Suspense>` that suspends again or an `<Activity>` that hides the provider
+  // runs this cleanup, and showing it again connects the same store. An unmount
+  // runs the same cleanup: once disconnected, nothing of the store stays
+  // attached to the graph.
+  const [isReady, setIsReady] = useState(false);
+  useLayoutEffect(() => {
+    const disconnect = graphStore.connect();
+    setIsReady(true);
+    return disconnect;
+  }, [graphStore]);
+
   useLayoutEffect(() => {
     graphStore.setOnIncrementalCellsChange((changeSet) => {
       onIncrementalCellsChange?.(changeSet);
@@ -154,35 +166,27 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
         graphStore.applyControlled(cells);
       }
     });
+    if (isControlled) {
+      graphStore.applyControlled(cells ?? []);
+    }
   }, [graphStore, onIncrementalCellsChange, onCellsChange, isControlled, cells]);
 
-  // The store listens to the graph only while the provider is shown. A
-  // `<Suspense>` that suspends again or an `<Activity>` that hides the provider
-  // runs this cleanup; showing it again connects the same store, which catches
-  // up with what changed in the graph meanwhile.
-  const [isReady, setIsReady] = useState(false);
-  useLayoutEffect(() => {
-    const disconnect = graphStore.connect();
-    setIsReady(true);
-    return disconnect;
+  // Readers that render as an `<Activity>` shows the provider again read the
+  // records as they were when it hid them: the connect above syncs them with
+  // the graph only afterwards, and React does not compare a snapshot when a
+  // reader subscribes again. So they are woken once subscribed. Not on mount,
+  // where the children mount after the first connect; the StrictMode replay of
+  // this effect in development runs before they mount and wakes no one.
+  const hasBeenShownRef = useRef(false);
+  useEffect(() => {
+    if (hasBeenShownRef.current) graphStore.graphProjection.notifyReaders();
+    hasBeenShownRef.current = true;
   }, [graphStore]);
 
-  // Readers shown again by an `<Activity>` subscribe after the store caught up.
-  useEffect(() => graphStore.graphProjection.notifyReaders(), [graphStore]);
-
-  // Applied only when `cells` changes: showing the provider again runs this
-  // effect with the same `cells`, which would undo a change the graph got while
-  // hidden before the parent receives it through `onCellsChange`.
-  const appliedCellsRef = useRef<typeof cells>(undefined);
-  useLayoutEffect(() => {
-    if (cells === appliedCellsRef.current) return;
-    appliedCellsRef.current = cells;
-    if (!cells) return;
-    graphStore.applyControlled(cells);
-  }, [graphStore, cells]);
-
   // Children mount once the store is connected: only then does it hold the initial cells.
-  if (!isReady) return null;
+  if (!isReady) {
+    return null;
+  }
 
   return <GraphStoreContext.Provider value={graphStore}>{children}</GraphStoreContext.Provider>;
 }

@@ -69,7 +69,6 @@ describe('GraphStore feature lifecycle', () => {
 
     expect(store.features.a).toBe(feature);
     expect(store.internalState.get().graphFeaturesVersion).toBe(initialVersion + 1);
-    store.destroy(false);
   });
 
   it('removeGraphFeature calls clean and removes the entry', () => {
@@ -81,13 +80,11 @@ describe('GraphStore feature lifecycle', () => {
 
     expect(feature.clean).toHaveBeenCalledTimes(1);
     expect(store.features.a).toBeUndefined();
-    store.destroy(false);
   });
 
   it('removeGraphFeature on a missing id is a no-op', () => {
     const store = new GraphStore({});
     expect(() => store.removeGraphFeature('missing')).not.toThrow();
-    store.destroy(false);
   });
 
   it('removeGraphFeature tolerates a feature without a clean function', () => {
@@ -97,21 +94,6 @@ describe('GraphStore feature lifecycle', () => {
 
     expect(() => store.removeGraphFeature('no-clean')).not.toThrow();
     expect(store.features['no-clean']).toBeUndefined();
-    store.destroy(false);
-  });
-
-  it('destroy() invokes clean() on every registered feature', () => {
-    const store = new GraphStore({});
-    const a = makeFeature('a');
-    const b = makeFeature('b');
-    store.setGraphFeature(a);
-    store.setGraphFeature(b);
-
-    store.destroy(false);
-
-    expect(a.clean).toHaveBeenCalledTimes(1);
-    expect(b.clean).toHaveBeenCalledTimes(1);
-    expect(Object.keys(store.features)).toHaveLength(0);
   });
 
   it('setPaperFeature throws when paper does not exist', () => {
@@ -119,7 +101,6 @@ describe('GraphStore feature lifecycle', () => {
     expect(() => store.setPaperFeature('missing', makeFeature('a'))).toThrow(
       /Paper with id missing not found/
     );
-    store.destroy(false);
   });
 
   it('setPaperFeature stores the feature and bumps that paper version', () => {
@@ -133,7 +114,6 @@ describe('GraphStore feature lifecycle', () => {
     const paperStore = store.getPaperStore('p1')!;
     expect(paperStore.features['feat-1']).toBe(feature);
     expect(store.internalState.get().papers.p1.version).toBe(versionBefore + 1);
-    store.destroy(false);
   });
 
   it('setPaperFeature skips version bump when re-registering the same instance', () => {
@@ -146,7 +126,6 @@ describe('GraphStore feature lifecycle', () => {
     store.setPaperFeature('p1', feature);
 
     expect(store.internalState.get().papers.p1.version).toBe(versionAfterFirst);
-    store.destroy(false);
   });
 
   it('setGraphFeature skips version bump when re-registering the same instance', () => {
@@ -158,7 +137,6 @@ describe('GraphStore feature lifecycle', () => {
     store.setGraphFeature(feature);
 
     expect(store.internalState.get().graphFeaturesVersion).toBe(versionAfterFirst);
-    store.destroy(false);
   });
 
   it('removePaperFeature calls clean, removes the entry, and bumps the paper version', () => {
@@ -174,7 +152,6 @@ describe('GraphStore feature lifecycle', () => {
     const paperStore = store.getPaperStore('p1')!;
     expect(paperStore.features['feat-1']).toBeUndefined();
     expect(store.internalState.get().papers.p1.version).toBe(versionBefore + 1);
-    store.destroy(false);
   });
 
   it('removePaperFeature releases cellVisibility ownership held by the removed feature', () => {
@@ -190,13 +167,11 @@ describe('GraphStore feature lifecycle', () => {
     store.removePaperFeature('p1', 'feat-1');
 
     expect(paperStore.isCellVisibilityOwned).toBe(false);
-    store.destroy(false);
   });
 
   it('removePaperFeature is a no-op when paper is missing', () => {
     const store = new GraphStore({});
     expect(() => store.removePaperFeature('missing', 'a')).not.toThrow();
-    store.destroy(false);
   });
 
   it('removePaperFeature is a no-op when feature is missing', () => {
@@ -206,7 +181,6 @@ describe('GraphStore feature lifecycle', () => {
 
     expect(() => store.removePaperFeature('p1', 'missing-feature')).not.toThrow();
     expect(store.internalState.get().papers.p1.version).toBe(versionBefore);
-    store.destroy(false);
   });
 });
 
@@ -234,7 +208,6 @@ describe('GraphStore feature notification timing (StrictMode reactivity)', () =>
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    store.destroy(false);
   });
 
   it('setPaperFeature defers notification to a microtask by default (sync=false)', async () => {
@@ -252,7 +225,6 @@ describe('GraphStore feature notification timing (StrictMode reactivity)', () =>
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    store.destroy(false);
   });
 
   it('removePaperFeature notifies subscribers synchronously when sync=true', async () => {
@@ -269,7 +241,6 @@ describe('GraphStore feature notification timing (StrictMode reactivity)', () =>
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    store.destroy(false);
   });
 
   it('graph features also honor synchronous notification when sync=true', () => {
@@ -282,7 +253,6 @@ describe('GraphStore feature notification timing (StrictMode reactivity)', () =>
     expect(listener).toHaveBeenCalledTimes(1);
 
     unsubscribe();
-    store.destroy(false);
   });
 });
 
@@ -300,7 +270,6 @@ describe('GraphStore.applyControlled', () => {
     ];
     store.applyControlled(cells);
     expect(spy).toHaveBeenCalledWith({ cells, flag: 'updateFromReact' });
-    store.destroy(false);
   });
 });
 
@@ -328,7 +297,6 @@ describe('GraphStore observer wiring', () => {
     cell.set('position', { x: 5, y: 6 });
 
     expect((cell.get('size') as { width: number; height: number }).width).toBe(100);
-    store.destroy(false);
   });
 
   it('setMeasuredNode delegates to the observer (returns a cleanup function)', () => {
@@ -347,7 +315,6 @@ describe('GraphStore observer wiring', () => {
     const cleanup = store.measurement.observe({ id: 'a', node });
     expect(typeof cleanup).toBe('function');
     cleanup();
-    store.destroy(false);
   });
 
   it('isElement classifies element-typed cells', () => {
@@ -364,7 +331,6 @@ describe('GraphStore observer wiring', () => {
         type: LINK_MODEL_TYPE,
       } as unknown as CellRecord)
     ).toBe(false);
-    store.destroy(false);
   });
 
   it('isLink classifies link-typed cells', () => {
@@ -381,7 +347,6 @@ describe('GraphStore observer wiring', () => {
         type: ELEMENT_MODEL_TYPE,
       } as unknown as CellRecord)
     ).toBe(false);
-    store.destroy(false);
   });
 });
 
@@ -444,7 +409,6 @@ describe('GraphStore.clearViewForElementAndLinks', () => {
     const passed = addPendingSpy.mock.calls[0][0] as Map<string, unknown>;
     expect(passed.has('l1')).toBe(true);
 
-    store.destroy(false);
   });
 
   it('returns early when the cell view is not found', () => {
@@ -455,7 +419,6 @@ describe('GraphStore.clearViewForElementAndLinks', () => {
     const fakePaper = { getCellView } as unknown as dia.Paper;
     store.clearViewForElementAndLinks({ cellId: 'missing', paper: fakePaper });
     expect(getCellView).toHaveBeenCalled();
-    store.destroy(false);
   });
 });
 
@@ -467,7 +430,6 @@ describe('GraphStore.setPaperViews', () => {
     const changes = new Map<string, { type: 'change'; data: dia.Cell }>();
     store.setPaperViews('p1', changes as never);
     expect(triggerSpy).toHaveBeenCalledWith('layout:update', { changes });
-    store.destroy(false);
   });
 });
 
@@ -475,9 +437,8 @@ describe('GraphStore initial seed without controlled or initial cells', () => {
   it('does not call resetCells when neither seed prop is provided', () => {
     const graph = createGraph();
     const resetSpy = jest.spyOn(graph, 'resetCells');
-    const store = new GraphStore({ graph });
+    new GraphStore({ graph }).connect();
     expect(resetSpy).not.toHaveBeenCalled();
-    store.destroy(true);
   });
 });
 
@@ -508,7 +469,6 @@ describe('GraphStore size observer integration', () => {
 
     const cell = store.graph.getCell('a') as dia.Element;
     expect(cell.size()).toEqual({ width: 100, height: 50 });
-    store.destroy(false);
   });
 
   it('also writes position when transform returns x/y', () => {
@@ -537,7 +497,6 @@ describe('GraphStore size observer integration', () => {
     const cell = store.graph.getCell('a') as dia.Element;
     expect(cell.size()).toEqual({ width: 80, height: 40 });
     expect(cell.position()).toEqual({ x: 9, y: 11 });
-    store.destroy(false);
   });
 
   it('skips non-element cells when assembling getElements()', () => {
@@ -573,7 +532,6 @@ describe('GraphStore size observer integration', () => {
 
     const cell = store.graph.getCell('a') as dia.Element;
     expect(cell.size()).toEqual({ width: 50, height: 25 });
-    store.destroy(false);
   });
 
   it('silently ignores resize when the targeted cell has been removed from the graph', () => {
@@ -593,6 +551,5 @@ describe('GraphStore size observer integration', () => {
 
     const observer = MockResizeObserver.instances.at(-1)!;
     expect(() => observer.triggerResize(node, 100, 50)).not.toThrow();
-    store.destroy(false);
   });
 });

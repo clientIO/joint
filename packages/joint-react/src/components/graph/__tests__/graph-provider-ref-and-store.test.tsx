@@ -1,23 +1,34 @@
 import { render, waitFor } from '@testing-library/react';
 import { GraphProvider } from '../graph-provider';
 import { GraphStore } from '../../../store';
+import { ELEMENT_MODEL_TYPE } from '../../../mvc/element-model';
+
+const ELEMENT = {
+  type: ELEMENT_MODEL_TYPE,
+  position: { x: 0, y: 0 },
+  size: { width: 10, height: 10 },
+} as const;
+
+const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
 
 describe('GraphProvider — store integration', () => {
-  it('does not destroy the store on unmount when an external store is supplied (cleanup early-return branch)', async () => {
+  it('follows the graph of a supplied store until it unmounts', async () => {
     const externalStore = new GraphStore({});
-    const destroySpy = jest.spyOn(externalStore, 'destroy');
-    const { unmount } = render(
+    const { getByText, unmount } = render(
       <GraphProvider store={externalStore}>
         <span>child</span>
       </GraphProvider>
     );
     await waitFor(() => {
-      // ensure we mounted
-      expect(externalStore.graph).toBeDefined();
+      expect(getByText('child')).toBeDefined();
     });
+    externalStore.graph.addCell({ ...ELEMENT, id: 'a' });
+    await flush();
+    expect(externalStore.graphProjection.cells.has('a')).toBe(true);
+
     unmount();
-    expect(destroySpy).not.toHaveBeenCalled();
-    // Clean up the external store ourselves
-    externalStore.destroy(false);
+    externalStore.graph.addCell({ ...ELEMENT, id: 'b' });
+    await flush();
+    expect(externalStore.graphProjection.cells.has('b')).toBe(false);
   });
 });

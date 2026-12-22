@@ -49,7 +49,7 @@ interface GraphProjectionState<
  * (including connected-link sweeps) into the container, optionally emitting an
  * incremental change set after each commit.
  * @param options - graph to project plus optional change/size callbacks
- * @returns controller exposing the readonly cells container and sync/update/destroy methods
+ * @returns controller exposing the readonly cells container and connect/sync/notify/update/destroy methods
  */
 export function graphProjection<
   Element extends ElementJSONInit = ElementJSONInit,
@@ -63,10 +63,6 @@ export function graphProjection<
   const added = trackChanges ? new Map<CellId, Element | Link>() : undefined;
   const changed = trackChanges ? new Map<CellId, Element | Link>() : undefined;
   const removed = trackChanges ? new Set<CellId>() : undefined;
-  /** Whether the graph is followed: only then are changes reported. */
-  let isConnected = false;
-  /** Whether the records were synced once: the first sync is the starting point, not a change. */
-  let hasConnected = false;
 
   /**
    * Drop a record and report it removed to the incremental delta. A cell with
@@ -77,16 +73,6 @@ export function graphProjection<
     if (!cells.has(id)) return;
     cells.delete(id);
     if (trackChanges) removed!.add(id);
-  }
-
-  /** Hands the tracked changes to `onIncrementalCellsChange`, if there are any. */
-  function reportTrackedChanges(): void {
-    if (!trackChanges) return;
-    if (added!.size === 0 && changed!.size === 0 && removed!.size === 0) return;
-    onIncrementalCellsChange!({ added: added!, changed: changed!, removed: removed! });
-    added!.clear();
-    changed!.clear();
-    removed!.clear();
   }
 
   const graphChangesController = graphChanges({
@@ -196,7 +182,17 @@ export function graphProjection<
       //   update. `commitChanges` self-guards when nothing is pending.
       if (!deferCommit) cells.commitChanges();
 
-      if (!isInsideBatch) reportTrackedChanges();
+      const hasTrackedChanges =
+        trackChanges &&
+        !isInsideBatch &&
+        (added!.size > 0 || changed!.size > 0 || removed!.size > 0);
+
+      if (hasTrackedChanges) {
+        onIncrementalCellsChange!({ added: added!, changed: changed!, removed: removed! });
+        added!.clear();
+        changed!.clear();
+        removed!.clear();
+      }
 
       changes.clear();
     },
@@ -204,66 +200,45 @@ export function graphProjection<
 
   /**
    * Makes the records match the graph: writes every cell the graph holds and
-   * drops the records of cells it no longer holds. Used when the graph was not
-   * followed: on connect, for what the graph holds or changed while disconnected.
-   * While connected, the difference is reported to `onIncrementalCellsChange`
-   * as one change set.
+   * drops the records of cells it no longer holds. Reports nothing: on
+   * connect, what the graph holds is the starting point.
    */
   function syncFromGraph() {
-    const shouldReport = trackChanges && isConnected;
     for (const cell of graph.getCells()) {
-      const previous = cells.get(cell.id);
-      const record = writeCellToContainer(cells, cell);
-      if (!shouldReport || record === previous) continue;
-      if (previous) changed!.set(cell.id, record);
-      else added!.set(cell.id, record);
+      writeCellToContainer(cells, cell);
     }
     // Snapshot ids first — `cells.delete` swap-pops the live array.
     const removedIds: CellId[] = [];
     for (const item of cells.getAll()) {
       if (item.id !== undefined && !graph.getCell(item.id)) removedIds.push(item.id);
     }
-    for (const id of removedIds) removeRecord(id);
+    for (const id of removedIds) cells.delete(id);
     cells.commitChanges();
-    if (!shouldReport) {
-      // Nobody is told: what the graph holds now is the starting point.
-      removed?.clear();
-      return;
-    }
-    if (!graph.hasActiveBatch()) reportTrackedChanges();
   }
 
   return {
     cells: asReadonlyContainer(cells),
     syncFromGraph,
     /**
-     * Starts following the graph, after syncing what changed while nothing
-     * listened. The first connect reports nothing: what the graph holds then is
-     * the starting point.
-     * @returns Stops following the graph.
+     * Starts following the graph, from the records synced with what it holds
+     * now. What changed while nothing listened is not reported.
+     * @returns Stops following the graph, reporting first what changed until then.
      */
     connect() {
+      // Nothing from before is reported. What waited for a report when it last
+      // stopped (the paper's layout updates wait for the next one) would hand a
+      // controlled parent records older than its cells: they start from the graph.
+      added?.clear();
+      changed?.clear();
+      removed?.clear();
       const stopListening = graphChangesController.connect();
-      if (hasConnected) {
-        isConnected = true;
-        syncFromGraph();
-      } else {
-        hasConnected = true;
-        syncFromGraph();
-        isConnected = true;
-      }
-      return () => {
-        isConnected = false;
-        stopListening();
-        // Changes not reported yet are dropped: the next connect finds what differs.
-        added?.clear();
-        changed?.clear();
-        removed?.clear();
-      };
+      syncFromGraph();
+      return stopListening;
     },
     /**
-     * Wakes every reader of the records. Readers hidden by an `<Activity>`
-     * subscribe again only after `connect()` caught up, so they missed it.
+     * Wakes every reader of the records, whether or not its record changed.
+     * See `<GraphProvider>`: readers shown again by an `<Activity>` subscribe
+     * only after `connect()` synced the records.
      */
     notifyReaders() {
       cells.notify();

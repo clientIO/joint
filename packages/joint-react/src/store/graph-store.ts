@@ -141,11 +141,12 @@ export class GraphStore<
   /**
    * Starts following the graph: its changes reach the cells, the measuring and
    * `onIncrementalCellsChange` from now on. The first connect writes the
-   * initial cells; a later one catches up with what changed while nothing
-   * listened. `<GraphProvider>` connects the store it renders from
-   * a layout effect, so a store hidden by `<Suspense>` or `<Activity>` stops
-   * listening and catches up when it is shown again.
-   * @returns Stops following the graph.
+   * initial cells; a later one syncs the cells with what the graph holds and
+   * reports nothing. `<GraphProvider>` connects the store it renders from a
+   * layout effect, so a store hidden by `<Suspense>` or `<Activity>` stops
+   * listening and syncs again when it is shown. One connection at a time:
+   * stop the previous one before connecting again.
+   * @returns Stops following the graph, reporting first what changed until then.
    */
   public connect = (): (() => void) => {
     if (!this.isSeeded) {
@@ -213,24 +214,6 @@ export class GraphStore<
   };
 
   // --- Public API ---
-
-  public destroy = (isGraphExternal: boolean) => {
-    for (const feature of Object.values(this.features)) {
-      feature.clean?.();
-    }
-    this.features = {};
-
-    for (const paperStore of this.paperStores.values()) {
-      paperStore.destroy();
-    }
-    this.paperStores.clear();
-    this.graphProjection.destroy();
-    this.internalState.clean();
-    this.measurement.destroy();
-    if (!isGraphExternal) {
-      this.graph.clear();
-    }
-  };
 
   public updatePaperSnapshot(
     paperId: string,
@@ -319,13 +302,17 @@ export class GraphStore<
     paperStore?.destroy();
     this.paperStores.delete(id);
     this.measurement.onPaperRemoved();
+    // Notified at once: the `<Paper>` removing it in a layout cleanup must see it gone before
+    // an `<Activity>` hide disconnects its subscription. A hide from a click does that in the
+    // same commit, before a microtask queued there runs. Its effects would otherwise unfreeze
+    // the removed paper when shown.
     this.internalState.setState((previous) => {
       const newPapers: Record<string, PaperStoreState> = {};
       for (const [key, value] of Object.entries(previous.papers)) {
         if (key !== id) newPapers[key] = value;
       }
       return { ...previous, papers: newPapers };
-    });
+    }, true);
   };
 
   public addPaper = (id: string, paperOptions: AddPaperOptions) => {

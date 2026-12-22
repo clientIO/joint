@@ -319,46 +319,6 @@ describe('PaperStore', () => {
       expect(removeSpy).toHaveBeenCalled();
       expect(graphStore.getPaperStore('test-paper')).toBeUndefined();
     });
-
-    it('should call paper.remove() for all papers when GraphStore is destroyed', () => {
-      const graph = new dia.Graph();
-      const graphStore = new GraphStore({ graph });
-
-      graphStore.addPaper('paper-1', {
-        paperOptions: {},
-      });
-      graphStore.addPaper('paper-2', {
-        paperOptions: {},
-      });
-
-      const paperStore1 = graphStore.getPaperStore('paper-1');
-      const paperStore2 = graphStore.getPaperStore('paper-2');
-
-      const removeSpy1 = jest.spyOn(paperStore1!.paper, 'remove');
-      const removeSpy2 = jest.spyOn(paperStore2!.paper, 'remove');
-
-      graphStore.destroy(false);
-
-      expect(removeSpy1).toHaveBeenCalled();
-      expect(removeSpy2).toHaveBeenCalled();
-    });
-
-    it('should call paper.remove() when GraphStore is destroyed with external graph', () => {
-      const graph = new dia.Graph();
-      const graphStore = new GraphStore({ graph });
-
-      graphStore.addPaper('test-paper', {
-        paperOptions: {},
-      });
-
-      const paperStore = graphStore.getPaperStore('test-paper');
-      const removeSpy = jest.spyOn(paperStore!.paper, 'remove');
-
-      // Even with external graph (true), papers should be destroyed
-      graphStore.destroy(true);
-
-      expect(removeSpy).toHaveBeenCalled();
-    });
   });
 
   describe('cellVisibility ownership latch', () => {

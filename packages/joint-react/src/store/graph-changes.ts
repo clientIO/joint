@@ -78,11 +78,13 @@ interface JointJSEventOptions {
  */
 export function graphChanges(options: Options) {
   const { graph } = options;
-  const changes = new Map<CellId, IncrementalChange<dia.Cell>>();
+  let changes = new Map<CellId, IncrementalChange<dia.Cell>>();
 
   let batchDepth = 0;
   let deferDepth = 0;
   let isSyncedWithReact = true;
+  /** How many times it stopped listening: a delivery scheduled before a stop is dropped. */
+  let stopCount = 0;
 
   /** True while a {@link DEFER_COMMIT_BATCH_OPTION} batch is open — commits are deferred. */
   function isDeferring() {
@@ -94,7 +96,10 @@ export function graphChanges(options: Options) {
    * @param data - Change options to pass to the handler.
    */
   function onChanges(data: OnChangeOptions) {
+    const stopCountWhenScheduled = stopCount;
     simpleScheduler(() => {
+      // The stop delivered these changes itself, or the next connect syncs them from the graph.
+      if (stopCount !== stopCountWhenScheduled) return;
       options.onChanges(data);
     });
   }
@@ -212,14 +217,22 @@ export function graphChanges(options: Options) {
   }
 
   /**
-   * Stops listening to the graph. Changes not delivered yet are dropped:
-   * whoever connects again syncs from the graph itself.
+   * Stops listening to the graph. What changed while it listened is delivered
+   * at once, also in a batch the stop cuts short: a change waiting for its
+   * microtask, or for the batch to close, would otherwise be lost to whoever
+   * connects again, who syncs from the graph without reporting. It is ready to
+   * connect again before it delivers, should the handler throw.
    */
   function stopListening() {
     controller.stopListening();
-    changes.clear();
+    stopCount += 1;
+    const isBatchCutShort = isInsideBatch();
     batchDepth = 0;
     deferDepth = 0;
+    if (changes.size === 0 && !isBatchCutShort) return;
+    const undeliveredChanges = changes;
+    changes = new Map();
+    options.onChanges({ changes: undeliveredChanges, isInsideBatch: false, deferCommit: false });
   }
 
   return {

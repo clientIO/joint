@@ -804,6 +804,31 @@ describe('measurement — graph events', () => {
     expect(measurement.getSizingVersion()).toBe(2);
   });
 
+  it('counts the elements again when it connects again', async () => {
+    const graph = new dia.Graph({}, { cellNamespace: DEFAULT_CELL_NAMESPACE });
+    graph.addCells([sized('a'), sized('b')]);
+    const measurement = createMeasurement({
+      graph,
+      autoSizeOrigin: 'top-left',
+      paperStores: NO_PAPERS,
+    });
+    const disconnect = measurement.connect();
+    measurement.markRendered('a');
+    measurement.markRendered('b');
+    await flush();
+    await flush();
+    expect(measurement.isSettled()).toBe(true);
+
+    disconnect();
+    graph.getCell('a').remove();
+    graph.getCell('b').remove();
+    measurement.connect();
+    await flush();
+
+    // Nothing is left to measure.
+    expect(measurement.isSettled()).toBe(false);
+  });
+
   it('does not track links', async () => {
     const { graph, version } = setup();
 

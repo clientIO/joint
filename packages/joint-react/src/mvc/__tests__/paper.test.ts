@@ -29,7 +29,6 @@ describe('PaperView', () => {
 
   afterEach(() => {
     paper?.remove();
-    graphStore?.destroy(false);
     container?.remove();
   });
 
