@@ -1,7 +1,7 @@
 import { dia } from '@joint/core';
 import { DEFAULT_CELL_NAMESPACE } from '../graph-store';
-import { graphChanges } from '../graph-changes';
-import type { CellRecord } from '../../types/cell.types';
+import { graphChanges, LAYOUT_UPDATE_EVENT } from '../graph-changes';
+import type { CellId, CellRecord } from '../../types/cell.types';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../mvc/link-model';
 
@@ -16,6 +16,7 @@ function setup() {
     graph,
     onChanges,
   });
+  controller.connect();
   return { graph, onChanges, controller };
 }
 
@@ -39,6 +40,22 @@ function addLink(graph: dia.Graph, id: string, source: string, target: string) {
 
 /** Flush pending microtasks so scheduled callbacks execute. */
 const flush = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+/**
+ * Records each delivery and clears the delivered changes, as the projection does.
+ * @param onChanges - The `onChanges` mock of the controller.
+ * @returns The ids and the batch flag of each delivery, in order.
+ */
+function recordDeliveries(onChanges: jest.Mock) {
+  const deliveries: Array<{ ids: CellId[]; isInsideBatch: boolean }> = [];
+  onChanges.mockImplementation(
+    ({ changes, isInsideBatch }: { changes: Map<CellId, unknown>; isInsideBatch: boolean }) => {
+      deliveries.push({ ids: [...changes.keys()], isInsideBatch });
+      changes.clear();
+    }
+  );
+  return deliveries;
+}
 
 describe('graphChanges', () => {
   describe('cell events', () => {
@@ -373,12 +390,86 @@ describe('graphChanges', () => {
     it('stops listening to graph events', () => {
       const { graph, onChanges, controller } = setup();
       addElement(graph, 'el-1');
-      onChanges.mockClear();
 
       controller.destroy();
+      onChanges.mockClear();
 
       const element = graph.getCell('el-1') as dia.Element;
       element.position(99, 99);
+
+      expect(onChanges).not.toHaveBeenCalled();
+    });
+
+    it('delivers at once a change still waiting for its microtask', () => {
+      const { graph, onChanges, controller } = setup();
+      const deliveries = recordDeliveries(onChanges);
+      addElement(graph, 'el-1');
+
+      controller.destroy();
+
+      expect(deliveries).toEqual([{ ids: ['el-1'], isInsideBatch: false }]);
+    });
+
+    it('closes a batch it cuts short', async () => {
+      const { graph, onChanges, controller } = setup();
+      const deliveries = recordDeliveries(onChanges);
+      graph.startBatch('drag');
+      addElement(graph, 'el-1');
+      await flush();
+
+      controller.destroy();
+      graph.stopBatch('drag');
+
+      expect(deliveries).toEqual([
+        { ids: ['el-1'], isInsideBatch: true },
+        { ids: [], isInsideBatch: false },
+      ]);
+    });
+
+    it('drops a layout update it scheduled before it stopped', async () => {
+      const { graph, onChanges, controller } = setup();
+      const deliveries = recordDeliveries(onChanges);
+      addElement(graph, 'el-1');
+      await flush();
+      deliveries.length = 0;
+      graph.trigger(LAYOUT_UPDATE_EVENT, {
+        changes: new Map([['el-1', { type: 'change', data: graph.getCell('el-1') }]]),
+      });
+
+      controller.destroy();
+      await flush();
+
+      expect(deliveries).toEqual([]);
+    });
+
+    it('connects again after the delivery at its stop threw', async () => {
+      const { graph, onChanges, controller } = setup();
+      const deliveries = recordDeliveries(onChanges);
+      graph.startBatch('drag');
+      addElement(graph, 'el-1');
+      await flush();
+      deliveries.length = 0;
+      onChanges.mockImplementationOnce(() => {
+        throw new Error('the handler failed');
+      });
+
+      expect(() => controller.destroy()).toThrow('the handler failed');
+      graph.stopBatch('drag');
+      controller.connect();
+      addElement(graph, 'el-2');
+      await flush();
+
+      expect(deliveries).toEqual([{ ids: ['el-2'], isInsideBatch: false }]);
+    });
+
+    it('delivers nothing when everything was delivered', async () => {
+      const { graph, onChanges, controller } = setup();
+      recordDeliveries(onChanges);
+      addElement(graph, 'el-1');
+      await flush();
+      onChanges.mockClear();
+
+      controller.destroy();
 
       expect(onChanges).not.toHaveBeenCalled();
     });

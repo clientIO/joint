@@ -19,6 +19,7 @@ describe('graphProjection — incremental remove of element with connected links
       graph,
       onIncrementalCellsChange: incrementalCallback,
     });
+    view.connect();
 
     graph.addCells([
       {
@@ -64,6 +65,7 @@ describe('graphProjection — incremental remove of element with connected links
         // tracking enabled to exercise the trackChanges branch
       },
     });
+    view.connect();
 
     graph.addCells([
       {
@@ -110,6 +112,7 @@ describe('graphProjection — updateGraph branch coverage', () => {
   it('returns early when flag is not "updateFromReact"', () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
     const cells: readonly CellRecord[] = [
       {
         id: 'a',
@@ -130,6 +133,7 @@ describe('graphProjection — updateGraph branch coverage', () => {
   it('handles a missing cell after syncCells (defensive continue)', () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     // Inject a stub `getCell` that returns undefined for 'phantom-id'.
     const realGetCell = graph.getCell.bind(graph);

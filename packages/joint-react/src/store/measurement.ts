@@ -280,23 +280,12 @@ export function createMeasurement(options: Options) {
     markChanged();
   };
 
-  // An external graph may already hold elements.
-  for (const element of graph.getElements()) track(element);
-
-  const listener = new mvc.Listener();
-  listener.listenTo(graph, 'add', (cell: dia.Cell) => {
-    if (cell.isElement()) track(cell);
-  });
-  listener.listenTo(graph, 'remove', (cell: dia.Cell) => {
-    if (!cell.isElement()) return;
-    // What is left has to be laid out again, so a removal is a change too.
-    elementCount -= 1;
-    outstanding.delete(cell.id);
-    awaitingFirstReport.delete(cell.id);
-    markChanged();
-  });
-  listener.listenTo(graph, 'reset', () => {
-    // The reset replaces the diagram: until its first settled pass nothing is measured.
+  /**
+   * Starts over from the elements the graph holds: until their first settled
+   * pass nothing is measured. On `reset`, which replaces the diagram, and on
+   * connect, when nothing followed the graph before.
+   */
+  const startOver = () => {
     elementCount = 0;
     outstanding.clear();
     awaitingFirstReport.clear();
@@ -305,22 +294,50 @@ export function createMeasurement(options: Options) {
     // `reset` suppresses the per-cell `add` events, and the collection it
     // carries holds only the default layer's cells.
     for (const element of graph.getElements()) track(element);
-  });
-  listener.listenTo(
-    graph,
-    'change:size',
-    (cell: dia.Cell, _size: dia.Size, changeOptions: dia.Cell.Options = {}) => {
-      if (changeOptions[AUTO_SIZE_OPTION]) {
-        outstanding.delete(cell.id);
-        markChanged();
-      } else if (nodesById.has(cell.id)) {
-        // The measured content size overrides this resize.
-        warnResizeOnAutoSizedElement(cell.id);
+  };
+
+  const listener = new mvc.Listener();
+  const startListening = () => {
+    listener.listenTo(graph, 'add', (cell: dia.Cell) => {
+      if (cell.isElement()) track(cell);
+    });
+    listener.listenTo(graph, 'remove', (cell: dia.Cell) => {
+      if (!cell.isElement()) return;
+      // What is left has to be laid out again, so a removal is a change too.
+      elementCount -= 1;
+      outstanding.delete(cell.id);
+      awaitingFirstReport.delete(cell.id);
+      markChanged();
+    });
+    listener.listenTo(graph, 'reset', startOver);
+    listener.listenTo(
+      graph,
+      'change:size',
+      (cell: dia.Cell, _size: dia.Size, changeOptions: dia.Cell.Options = {}) => {
+        if (changeOptions[AUTO_SIZE_OPTION]) {
+          outstanding.delete(cell.id);
+          markChanged();
+        } else if (nodesById.has(cell.id)) {
+          // The measured content size overrides this resize.
+          warnResizeOnAutoSizedElement(cell.id);
+        }
       }
-    }
-  );
+    );
+  };
+  const stopListening = () => {
+    listener.stopListening();
+  };
 
   return {
+    /**
+     * Starts following the graph, from the elements it holds now.
+     * @returns Stops following the graph.
+     */
+    connect() {
+      startListening();
+      startOver();
+      return stopListening;
+    },
     /**
      * The sizing version: `0` while nothing is measured, otherwise a number
      * that changes once per settled change. See {@link useOnElementsMeasured}.

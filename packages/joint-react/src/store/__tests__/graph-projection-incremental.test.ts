@@ -1,6 +1,7 @@
 import { dia } from '@joint/core';
 import { DEFAULT_CELL_NAMESPACE } from '../graph-store';
 import { graphProjection, type IncrementalCellsChange } from '../graph-projection';
+import { LAYOUT_UPDATE_EVENT } from '../graph-changes';
 import { ELEMENT_MODEL_TYPE } from '../../mvc/element-model';
 import { LINK_MODEL_TYPE } from '../../mvc/link-model';
 import type { ElementRecord } from '../../types/cell.types';
@@ -35,6 +36,138 @@ function cloneChanges(c: IncrementalCellsChange): IncrementalCellsChange {
 }
 
 describe('graphProjection onIncrementalCellsChange', () => {
+  it('reports again after a batch that was open when it disconnected', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+    const disconnect = view.connect();
+
+    graph.startBatch('edit');
+    disconnect();
+    graph.stopBatch('edit');
+    view.connect();
+
+    addElement(graph, 'el-1');
+    await flush();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-1']]);
+    view.destroy();
+  });
+
+  it('holds the report of a batch that follows one opened while it was disconnected', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+
+    graph.startBatch('edit');
+    view.connect();
+    graph.stopBatch('edit');
+    await flush();
+
+    graph.startBatch('edit');
+    addElement(graph, 'el-1');
+    await flush();
+    expect(allChanges).toHaveLength(0);
+    graph.stopBatch('edit');
+    await flush();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-1']]);
+    view.destroy();
+  });
+
+  it('reports a change made right before it disconnected, once', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+    const disconnect = view.connect();
+
+    addElement(graph, 'el-1');
+    disconnect();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-1']]);
+    await flush();
+    expect(allChanges).toHaveLength(1);
+  });
+
+  it('reports a batch it disconnected in the middle of, once', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+    const disconnect = view.connect();
+
+    graph.startBatch('drag');
+    addElement(graph, 'el-1');
+    await flush();
+    expect(allChanges).toHaveLength(0);
+    disconnect();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-1']]);
+    graph.stopBatch('drag');
+    await flush();
+    expect(allChanges).toHaveLength(1);
+  });
+
+  it('does not report a layout update that waited when it disconnected after it connects again', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+    const disconnect = view.connect();
+    addElement(graph, 'el-1');
+    await flush();
+    allChanges.length = 0;
+
+    // A layout update waits for the next report.
+    graph.trigger(LAYOUT_UPDATE_EVENT, {
+      changes: new Map([['el-1', { type: 'change', data: graph.getCell('el-1') }]]),
+    });
+    await flush();
+    expect(allChanges).toHaveLength(0);
+    disconnect();
+    view.connect();
+
+    addElement(graph, 'el-2');
+    await flush();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-2']]);
+    expect(allChanges.map((change) => [...change.changed.keys()])).toEqual([[]]);
+  });
+
+  it('drops a layout update still waiting for its microtask when it disconnected', async () => {
+    const graph = createGraph();
+    const allChanges: IncrementalCellsChange[] = [];
+    const view = graphProjection({
+      graph,
+      onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
+    });
+    const disconnect = view.connect();
+    addElement(graph, 'el-1');
+    await flush();
+    allChanges.length = 0;
+
+    graph.trigger(LAYOUT_UPDATE_EVENT, {
+      changes: new Map([['el-1', { type: 'change', data: graph.getCell('el-1') }]]),
+    });
+    disconnect();
+    view.connect();
+    // The layout update's microtask runs after the connect cleared what waited.
+    await flush();
+
+    addElement(graph, 'el-2');
+    await flush();
+    expect(allChanges.map((change) => [...change.added.keys()])).toEqual([['el-2']]);
+    expect(allChanges.map((change) => [...change.changed.keys()])).toEqual([[]]);
+  });
+
   it('fires with added cell when an element is added to the graph', async () => {
     const graph = createGraph();
     const allChanges: IncrementalCellsChange[] = [];
@@ -43,6 +176,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
       graph,
       onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
     });
+    view.connect();
 
     addElement(graph, 'el-1');
     await flush();
@@ -62,6 +196,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
       graph,
       onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
     });
+    view.connect();
 
     addElement(graph, 'el-1');
     await flush();
@@ -85,6 +220,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
       graph,
       onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
     });
+    view.connect();
 
     addElement(graph, 'el-1');
     await flush();
@@ -106,6 +242,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
   it('does not throw when no onIncrementalCellsChange is provided', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     addElement(graph, 'el-1');
     await flush();
@@ -124,6 +261,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
         containerValueDuringCallback = view.cells.get('el-1');
       },
     });
+    view.connect();
 
     addElement(graph, 'el-1');
     await flush();
@@ -137,6 +275,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
   it('updates the cells container on position change', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     addElement(graph, 'el-1', 10, 20, 100, 50);
     await flush();
@@ -153,6 +292,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
   it('updates the cells container on size change', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     addElement(graph, 'el-1', 10, 20, 100, 50);
     await flush();
@@ -169,6 +309,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
   it('updates the cells container on attribute change (new reference)', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     addElement(graph, 'el-1', 10, 20, 100, 50);
     await flush();
@@ -189,6 +330,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
       graph,
       onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
     });
+    view.connect();
 
     addElement(graph, 'a');
     addElement(graph, 'b', 200, 0);
@@ -209,6 +351,7 @@ describe('graphProjection onIncrementalCellsChange', () => {
       graph,
       onIncrementalCellsChange: (c) => allChanges.push(cloneChanges(c)),
     });
+    view.connect();
 
     addElement(graph, 'a');
     addElement(graph, 'b', 200, 0);

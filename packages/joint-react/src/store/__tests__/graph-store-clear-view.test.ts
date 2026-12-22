@@ -14,10 +14,6 @@ describe('GraphStore clearView scheduling', () => {
     } as unknown as dia.Paper;
   });
 
-  afterEach(() => {
-    graphStore.destroy(false);
-  });
-
   it('should have clearViewForElementAndLinks method', () => {
     expect(typeof graphStore.clearViewForElementAndLinks).toBe('function');
   });

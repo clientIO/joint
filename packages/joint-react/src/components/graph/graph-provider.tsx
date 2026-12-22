@@ -1,6 +1,5 @@
 import type { dia } from '@joint/core';
-import React, { useLayoutEffect } from 'react';
-import { useImperativeApi } from '../../hooks/use-imperative-api';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GraphStoreContext } from '../../context';
 import { GraphStore } from '../../store';
 import type { AutoSizeOrigin } from '../../store/measurement';
@@ -58,7 +57,9 @@ export interface GraphProviderProps<
    */
   readonly autoSizeOrigin?: AutoSizeOrigin;
   /**
-   * Pre-built `GraphStore` instance. When provided, GraphProvider does not own its lifecycle.
+   * Pre-built `GraphStore` instance, used instead of creating one. The provider
+   * connects it while shown and disconnects it when hidden or unmounted, so give
+   * a store to one provider at a time.
    * @hidden
    */
   readonly store?: GraphStore<Element, Link>;
@@ -126,52 +127,68 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
 
   const isControlled = !!cells;
 
-  const { isReady, ref } = useImperativeApi<GraphStore<ElementJSONInit, LinkJSONInit>>(
-    {
-      onLoad() {
-        const graphStore =
-          store ??
-          new GraphStore<ElementJSONInit, LinkJSONInit>({
-            graph,
-            cellNamespace,
-            cellModel,
-            initialCells: cells ?? initialCells ?? [],
-            autoSizeOrigin,
-          });
-        return {
-          cleanup() {
-            if (store) return;
-            graphStore.destroy(!!graph);
-          },
-          instance: graphStore,
-        };
-      },
-    },
-    []
+  // Created during render and kept for the provider's lifetime: creating a
+  // store has no side effects, so the one a StrictMode double render discards
+  // leaves nothing behind, and the store survives what hides the provider
+  // without unmounting it.
+  const [graphStore] = useState(
+    () =>
+      store ??
+      new GraphStore<ElementJSONInit, LinkJSONInit>({
+        graph,
+        cellNamespace,
+        cellModel,
+        initialCells: cells ?? initialCells ?? [],
+        autoSizeOrigin,
+      })
   );
 
+  // The store listens to the graph only while the provider is shown. A
+  // `<Suspense>` that suspends again or an `<Activity>` that hides the provider
+  // runs this cleanup, and showing it again connects the same store. An unmount
+  // runs the same cleanup: once disconnected, nothing of the store stays
+  // attached to the graph.
+  const [isReady, setIsReady] = useState(false);
   useLayoutEffect(() => {
-    if (!isReady) return;
-    ref.current.setOnIncrementalCellsChange((changeSet) => {
+    const disconnect = graphStore.connect();
+    setIsReady(true);
+    return disconnect;
+  }, [graphStore]);
+
+  useLayoutEffect(() => {
+    graphStore.setOnIncrementalCellsChange((changeSet) => {
       onIncrementalCellsChange?.(changeSet);
       if (onCellsChange) {
-        onCellsChange([...ref.current.graphProjection.cells.getAll()]);
+        onCellsChange([...graphStore.graphProjection.cells.getAll()]);
         return;
       }
       if (isControlled) {
-        ref.current.applyControlled(cells);
+        graphStore.applyControlled(cells);
       }
     });
     if (isControlled) {
-      ref.current.applyControlled(cells ?? []);
+      graphStore.applyControlled(cells ?? []);
     }
-  }, [isReady, onIncrementalCellsChange, onCellsChange, ref, isControlled, cells]);
+  }, [graphStore, onIncrementalCellsChange, onCellsChange, isControlled, cells]);
 
+  // Readers that render as an `<Activity>` shows the provider again read the
+  // records as they were when it hid them: the connect above syncs them with
+  // the graph only afterwards, and React does not compare a snapshot when a
+  // reader subscribes again. So they are woken once subscribed. Not on mount,
+  // where the children mount after the first connect; the StrictMode replay of
+  // this effect in development runs before they mount and wakes no one.
+  const hasBeenShownRef = useRef(false);
+  useEffect(() => {
+    if (hasBeenShownRef.current) graphStore.graphProjection.notifyReaders();
+    hasBeenShownRef.current = true;
+  }, [graphStore]);
+
+  // Children mount once the store is connected: only then does it hold the initial cells.
   if (!isReady) {
     return null;
   }
 
-  return <GraphStoreContext.Provider value={ref.current}>{children}</GraphStoreContext.Provider>;
+  return <GraphStoreContext.Provider value={graphStore}>{children}</GraphStoreContext.Provider>;
 }
 
 /**

@@ -13,6 +13,7 @@ function createGraph(): dia.Graph {
 function setup() {
   const graph = createGraph();
   const view = graphProjection({ graph });
+  view.connect();
   return { graph, view };
 }
 
@@ -432,6 +433,7 @@ describe('graphProjection — controlled-mode updateGraph round-trip', () => {
   it('all cells persist after position change and updateGraph round-trip', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     const initialCells: readonly CellRecord[] = [
       {
@@ -651,6 +653,7 @@ describe('graphProjection — LAYOUT_UPDATE_EVENT path', () => {
   it('fresh layout update has correct values after updateGraph seeding', async () => {
     const graph = createGraph();
     const view = graphProjection({ graph });
+    view.connect();
 
     view.updateGraph({
       cells: [
@@ -764,6 +767,7 @@ describe('graphProjection — syncFromGraph and partial updateGraph', () => {
     addElement(graph, 'a');
     addElement(graph, 'b', 50, 0);
     const view = graphProjection({ graph });
+    view.connect();
     view.syncFromGraph();
     expect(view.cells.has('a')).toBe(true);
     expect(view.cells.has('b')).toBe(true);
@@ -782,6 +786,7 @@ describe('graphProjection — syncFromGraph and partial updateGraph', () => {
       },
     ]);
     const view = graphProjection({ graph });
+    view.connect();
     view.syncFromGraph();
     view.updateGraph({ flag: 'updateFromReact' });
 
@@ -814,6 +819,7 @@ describe('graphProjection — custom cell types', () => {
     const namespace = { ...DEFAULT_CELL_NAMESPACE, custom: { Foo: CustomCell } };
     const graph = new dia.Graph({}, { cellNamespace: namespace });
     const view = graphProjection({ graph });
+    view.connect();
     graph.addCell({ id: 'custom-1', type: 'custom.Foo' } as unknown as dia.Cell.JSON);
     await flush();
     const record = view.cells.get('custom-1');

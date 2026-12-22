@@ -74,15 +74,17 @@ interface JointJSEventOptions {
  * Sets up listeners for JointJS graph mutations and translates them into incremental change events.
  * Batching is always on: layout changes are immediate, data changes fire on batch:stop.
  * @param options - Graph listener configuration.
- * @returns Controller exposing updateGraph and destroy.
+ * @returns Controller exposing connect, updateGraph and destroy.
  */
 export function graphChanges(options: Options) {
   const { graph } = options;
-  const changes = new Map<CellId, IncrementalChange<dia.Cell>>();
+  let changes = new Map<CellId, IncrementalChange<dia.Cell>>();
 
   let batchDepth = 0;
   let deferDepth = 0;
   let isSyncedWithReact = true;
+  /** How many times it stopped listening: a delivery scheduled before a stop is dropped. */
+  let stopCount = 0;
 
   /** True while a {@link DEFER_COMMIT_BATCH_OPTION} batch is open — commits are deferred. */
   function isDeferring() {
@@ -94,7 +96,10 @@ export function graphChanges(options: Options) {
    * @param data - Change options to pass to the handler.
    */
   function onChanges(data: OnChangeOptions) {
+    const stopCountWhenScheduled = stopCount;
     simpleScheduler(() => {
+      // The stop delivered these changes itself, or the next connect syncs them from the graph.
+      if (stopCount !== stopCountWhenScheduled) return;
       options.onChanges(data);
     });
   }
@@ -128,90 +133,119 @@ export function graphChanges(options: Options) {
 
   const controller = new mvc.Listener();
 
-  controller.listenTo(
-    graph,
-    'change',
-    (cell: dia.Cell, { isUpdateFromReact }: JointJSEventOptions) => {
-      if (isUpdateFromReact) return;
-      // A `data` edit must notify synchronously (controlled inputs keep their
-      // caret); layout/other changes (drags) stay coalesced. Always coalesce
-      // inside a batch (a drag or a bulk op groups many changes).
-      const sync = cell.hasChanged('data') && !isInsideBatch();
-      onCellEvent(cell, 'change', sync);
-    }
-  );
-  controller.listenTo(
-    graph,
-    'add',
-    (
-      cell: dia.Cell,
-      _collection: mvc.Collection<dia.Cell>,
-      { isUpdateFromReact }: JointJSEventOptions
-    ) => {
-      if (isUpdateFromReact) return;
-      onCellEvent(cell, 'add');
-    }
-  );
-  controller.listenTo(
-    graph,
-    'remove',
-    (
-      cell: dia.Cell,
-      _collection: mvc.Collection<dia.Cell>,
-      { isUpdateFromReact }: JointJSEventOptions
-    ) => {
-      if (isUpdateFromReact) return;
-      onCellEvent(cell, 'remove');
-    }
-  );
-  controller.listenTo(
-    graph,
-    'reset',
-    (collection: mvc.Collection<dia.Cell>, eventOptions: JointJSEventOptions = {}) => {
-      if (eventOptions.isUpdateFromReact) return;
-      isSyncedWithReact = true;
-      changes.clear();
-      for (const cell of collection.models) {
-        changes.set(cell.id, { type: 'add', data: cell });
+  function startListening() {
+    controller.listenTo(
+      graph,
+      'change',
+      (cell: dia.Cell, { isUpdateFromReact }: JointJSEventOptions) => {
+        if (isUpdateFromReact) return;
+        // A `data` edit must notify synchronously (controlled inputs keep their
+        // caret); layout/other changes (drags) stay coalesced. Always coalesce
+        // inside a batch (a drag or a bulk op groups many changes).
+        const sync = cell.hasChanged('data') && !isInsideBatch();
+        onCellEvent(cell, 'change', sync);
       }
-      // Bypass the simpleScheduler wrapper used for normal cell events.
-      // `reset` is a one-shot bulk operation and callers (e.g. GraphStore
-      // constructor) expect the cells container to be observable
-      // synchronously after `graph.resetCells(...)` returns.
-      options.onChanges({
-        changes,
-        isInsideBatch: isInsideBatch(),
-        deferCommit: isDeferring(),
-        isReset: true,
-      });
-    }
-  );
+    );
+    controller.listenTo(
+      graph,
+      'add',
+      (
+        cell: dia.Cell,
+        _collection: mvc.Collection<dia.Cell>,
+        { isUpdateFromReact }: JointJSEventOptions
+      ) => {
+        if (isUpdateFromReact) return;
+        onCellEvent(cell, 'add');
+      }
+    );
+    controller.listenTo(
+      graph,
+      'remove',
+      (
+        cell: dia.Cell,
+        _collection: mvc.Collection<dia.Cell>,
+        { isUpdateFromReact }: JointJSEventOptions
+      ) => {
+        if (isUpdateFromReact) return;
+        onCellEvent(cell, 'remove');
+      }
+    );
+    controller.listenTo(
+      graph,
+      'reset',
+      (collection: mvc.Collection<dia.Cell>, eventOptions: JointJSEventOptions = {}) => {
+        if (eventOptions.isUpdateFromReact) return;
+        isSyncedWithReact = true;
+        changes.clear();
+        for (const cell of collection.models) {
+          changes.set(cell.id, { type: 'add', data: cell });
+        }
+        // Bypass the simpleScheduler wrapper used for normal cell events.
+        // `reset` is a one-shot bulk operation and callers expect the cells
+        // container to be observable synchronously after
+        // `graph.resetCells(...)` returns.
+        options.onChanges({
+          changes,
+          isInsideBatch: isInsideBatch(),
+          deferCommit: isDeferring(),
+          isReset: true,
+        });
+      }
+    );
 
-  controller.listenTo(graph, LAYOUT_UPDATE_EVENT, ({ changes: layoutChanges }) => {
-    onChanges({ changes: layoutChanges, isInsideBatch: true, deferCommit: isDeferring() });
-  });
+    controller.listenTo(graph, LAYOUT_UPDATE_EVENT, ({ changes: layoutChanges }) => {
+      onChanges({ changes: layoutChanges, isInsideBatch: true, deferCommit: isDeferring() });
+    });
 
-  // Always-on batch tracking. A batch flagged with DEFER_COMMIT_BATCH_OPTION
-  // defers its container commits until it closes, so a burst of edits (sync or
-  // async) flushes as a single React update. Plain batches commit live.
-  controller.listenTo(graph, 'batch:start', (batchOptions: JointJSEventOptions = {}) => {
-    batchDepth += 1;
-    if (batchOptions[DEFER_COMMIT_BATCH_OPTION]) deferDepth += 1;
-  });
+    // Always-on batch tracking. A batch flagged with DEFER_COMMIT_BATCH_OPTION
+    // defers its container commits until it closes, so a burst of edits (sync or
+    // async) flushes as a single React update. Plain batches commit live.
+    controller.listenTo(graph, 'batch:start', (batchOptions: JointJSEventOptions = {}) => {
+      batchDepth += 1;
+      if (batchOptions[DEFER_COMMIT_BATCH_OPTION]) deferDepth += 1;
+    });
 
-  controller.listenTo(graph, 'batch:stop', (batchOptions: JointJSEventOptions = {}) => {
-    batchDepth -= 1;
-    // Decrement before flushing so the deferring batch's own close commits.
-    if (batchOptions[DEFER_COMMIT_BATCH_OPTION] && deferDepth > 0) deferDepth -= 1;
-    if (batchDepth > 0) return;
-    if (batchOptions.isUpdateFromReact) return;
-    onChanges({ changes, isInsideBatch: false, deferCommit: isDeferring() });
-  });
+    controller.listenTo(graph, 'batch:stop', (batchOptions: JointJSEventOptions = {}) => {
+      // A batch opened while nothing listened was never counted.
+      batchDepth = Math.max(0, batchDepth - 1);
+      // Decrement before flushing so the deferring batch's own close commits.
+      if (batchOptions[DEFER_COMMIT_BATCH_OPTION] && deferDepth > 0) deferDepth -= 1;
+      if (batchDepth > 0) return;
+      if (batchOptions.isUpdateFromReact) return;
+      onChanges({ changes, isInsideBatch: false, deferCommit: isDeferring() });
+    });
+  }
+
+  /**
+   * Stops listening to the graph. What changed while it listened is delivered
+   * at once, also in a batch the stop cuts short: a change waiting for its
+   * microtask, or for the batch to close, would otherwise be lost to whoever
+   * connects again, who syncs from the graph without reporting. It is ready to
+   * connect again before it delivers, should the handler throw.
+   */
+  function stopListening() {
+    controller.stopListening();
+    stopCount += 1;
+    const isBatchCutShort = isInsideBatch();
+    batchDepth = 0;
+    deferDepth = 0;
+    if (changes.size === 0 && !isBatchCutShort) return;
+    const undeliveredChanges = changes;
+    changes = new Map();
+    options.onChanges({ changes: undeliveredChanges, isInsideBatch: false, deferCommit: false });
+  }
 
   return {
-    destroy() {
-      controller.stopListening();
+    /**
+     * Starts listening to the graph.
+     * @returns Stops listening.
+     */
+    connect() {
+      startListening();
+      return stopListening;
     },
+
+    destroy: stopListening,
 
     updateGraph<
       Element extends ElementJSONInit = ElementJSONInit,

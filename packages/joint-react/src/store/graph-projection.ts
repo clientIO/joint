@@ -45,11 +45,11 @@ interface GraphProjectionState<
    keeps add/change/remove plus connected-link sweeps inline for one-pass perf. */
 /**
  * Project a JointJS graph into a reactive cells container, keeping the two in
- * sync. Subscribes to graph changes and mirrors add / change / remove events
+ * sync. Once connected, it mirrors graph add / change / remove events
  * (including connected-link sweeps) into the container, optionally emitting an
  * incremental change set after each commit.
  * @param options - graph to project plus optional change/size callbacks
- * @returns controller exposing the readonly cells container and sync/update/destroy methods
+ * @returns controller exposing the readonly cells container and connect/sync/notify/update/destroy methods
  */
 export function graphProjection<
   Element extends ElementJSONInit = ElementJSONInit,
@@ -199,20 +199,50 @@ export function graphProjection<
   });
 
   /**
-   * Populate the cells container from current graph state. Called after
-   * initial sync to seed state that was missed because graphChanges skips
-   * events with `isUpdateFromReact`.
+   * Makes the records match the graph: writes every cell the graph holds and
+   * drops the records of cells it no longer holds. Reports nothing: on
+   * connect, what the graph holds is the starting point.
    */
   function syncFromGraph() {
     for (const cell of graph.getCells()) {
       writeCellToContainer(cells, cell);
     }
-    if (cells.getSize() > 0) cells.commitChanges();
+    // Snapshot ids first — `cells.delete` swap-pops the live array.
+    const removedIds: CellId[] = [];
+    for (const item of cells.getAll()) {
+      if (item.id !== undefined && !graph.getCell(item.id)) removedIds.push(item.id);
+    }
+    for (const id of removedIds) cells.delete(id);
+    cells.commitChanges();
   }
 
   return {
     cells: asReadonlyContainer(cells),
     syncFromGraph,
+    /**
+     * Starts following the graph, from the records synced with what it holds
+     * now. What changed while nothing listened is not reported.
+     * @returns Stops following the graph, reporting first what changed until then.
+     */
+    connect() {
+      // Nothing from before is reported. What waited for a report when it last
+      // stopped (the paper's layout updates wait for the next one) would hand a
+      // controlled parent records older than its cells: they start from the graph.
+      added?.clear();
+      changed?.clear();
+      removed?.clear();
+      const stopListening = graphChangesController.connect();
+      syncFromGraph();
+      return stopListening;
+    },
+    /**
+     * Wakes every reader of the records, whether or not its record changed.
+     * See `<GraphProvider>`: readers shown again by an `<Activity>` subscribe
+     * only after `connect()` synced the records.
+     */
+    notifyReaders() {
+      cells.notify();
+    },
     updateGraph(update: UpdateGraphOptions<Element, Link>) {
       const { cellIds } = graphChangesController.updateGraph(update);
       if (update.flag !== 'updateFromReact') return;
