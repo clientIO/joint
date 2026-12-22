@@ -1,5 +1,5 @@
-import type { dia, connectionStrategies } from '@joint/core';
-import { connectionStrategies as strategies } from '@joint/core';
+import type { dia } from '@joint/core';
+import { connectionStrategies } from '@joint/core';
 
 /**
  * Context handed to a {@link ConnectionStrategy} `customize` callback after a
@@ -80,9 +80,9 @@ export interface ConnectionStrategyOptions {
 export type ConnectionStrategy = (context: ConnectionStrategyParams) => dia.Link.EndJSON;
 
 const PIN_STRATEGIES: Record<ConnectionStrategyPin, connectionStrategies.ConnectionStrategy> = {
-  none: strategies.useDefaults,
-  absolute: strategies.pinAbsolute,
-  relative: strategies.pinRelative,
+  none: connectionStrategies.useDefaults,
+  absolute: connectionStrategies.pinAbsolute,
+  relative: connectionStrategies.pinRelative,
 };
 
 /**
