@@ -331,7 +331,8 @@ export const ElementView = CellView.extend({
             var rotatableBBox = scalable.getBBox({ target: this.paper.cells });
 
             // Store new x, y and perform rotate() again against the new rotation origin.
-            model.set('position', { x: rotatableBBox.x, y: rotatableBBox.y }, assign({ updateHandled: true }, opt));
+            var position = model._reuse('position', { x: rotatableBBox.x, y: rotatableBBox.y });
+            model.set('position', position, assign({ updateHandled: true }, opt));
             this.translate();
             this.rotate();
         }

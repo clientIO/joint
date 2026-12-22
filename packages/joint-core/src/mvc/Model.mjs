@@ -10,6 +10,13 @@ import {
     result,
     uniqueId
 } from '../util/util.mjs';
+import { isSameValue, isUnsafeKey, resolveUpdater, setKeys } from '../util/immutable.mjs';
+
+// How the model decides that a value did not change: an immutable model
+// compares by reference, the others deeply.
+function comparatorOf(model) {
+    return model._immutable ? isSameValue : isEqual;
+}
 
 // Model
 // --------------
@@ -30,6 +37,8 @@ export var Model = function(attributes, options) {
     this.cid = uniqueId(this.cidPrefix);
     this.attributes = {};
     if (options.collection) this.collection = options.collection;
+    // A model created by an immutable collection is immutable from the start.
+    if (this.collection && this.collection._immutable) this._immutable = true;
     this._setDefaults(attrs, options);
     this.changed = {};
     this.initialize.apply(this, arguments);
@@ -43,6 +52,10 @@ assign(Model.prototype, Events, {
 
     // The value returned during the last failed validation.
     validationError: null,
+
+    // Whether `set` replaces the `attributes` record (copy-on-write) and compares
+    // values by reference, instead of changing the record in place.
+    _immutable: false,
 
     // The default name for the JSON `id` attribute is `"id"`. MongoDB and
     // CouchDB users may want to set this to `"_id"`.
@@ -84,6 +97,10 @@ assign(Model.prototype, Events, {
     // the core primitive operation of a model, updating the data and notifying
     // anyone who needs to know about the change in state. The heart of the beast.
     set: function(key, val, options) {
+        var isImmutable = this._immutable;
+        // An immutable model takes a function as an updater of the current
+        // value. To store a function there, use the `{ key: fn }` form.
+        if (isImmutable) key = resolveUpdater(key, this.attributes);
         if (key == null) return this;
 
         // Handle both `"key", value` and `{key: value}` -style arguments.
@@ -92,10 +109,14 @@ assign(Model.prototype, Events, {
             attrs = key;
             options = val;
         } else {
+            if (isImmutable) val = resolveUpdater(val, this.attributes[key]);
             (attrs = {})[key] = val;
         }
 
         options || (options = {});
+
+        // An immutable model completes the attributes before they are compared.
+        if (isImmutable && !options.unset) attrs = this._completeAttributes(attrs);
 
         // Run validation.
         if (!this._validate(attrs, options)) return false;
@@ -108,25 +129,32 @@ assign(Model.prototype, Events, {
         this._changing = true;
 
         if (!changing) {
-            this._previousAttributes = clone(this.attributes);
+            // An immutable record is never changed in place, so the previous
+            // one is kept by reference instead of being copied.
+            this._previousAttributes = isImmutable ? this.attributes : clone(this.attributes);
             this.changed = {};
         }
 
         var current = this.attributes;
         var changed = this.changed;
         var prev    = this._previousAttributes;
+        var isUnchanged = comparatorOf(this);
 
         // For each `set` attribute, update or delete the current value.
         for (var attr in attrs) {
+            if (isImmutable && isUnsafeKey(attr)) continue;
             val = attrs[attr];
-            if (!isEqual(current[attr], val)) changes.push(attr);
-            if (!isEqual(prev[attr], val)) {
+            if (!isUnchanged(current[attr], val)) changes.push(attr);
+            if (!isUnchanged(prev[attr], val)) {
                 changed[attr] = val;
             } else {
                 delete changed[attr];
             }
+            if (isImmutable) continue;
             unset ? delete current[attr] : current[attr] = val;
         }
+        // Copy-on-write: an immutable record is replaced, and only by a change.
+        if (isImmutable) this.attributes = setKeys(current, attrs, changes, unset);
 
         // Update the `id`.
         if (this.idAttribute in attrs) {
@@ -141,7 +169,9 @@ assign(Model.prototype, Events, {
         if (!silent) {
             if (changes.length) this._pending = options;
             for (var i = 0; i < changes.length; i++) {
-                this.trigger(this.eventPrefix + 'change:' + changes[i], this, current[changes[i]], options);
+                // An immutable record is replaced by the write: the value is read from the current one.
+                var record = isImmutable ? this.attributes : current;
+                this.trigger(this.eventPrefix + 'change:' + changes[i], this, record[changes[i]], options);
             }
         }
 
@@ -191,9 +221,10 @@ assign(Model.prototype, Events, {
         var old = this._changing ? this._previousAttributes : this.attributes;
         var changed = {};
         var hasChanged;
+        var isUnchanged = comparatorOf(this);
         for (var attr in diff) {
             var val = diff[attr];
-            if (isEqual(old[attr], val)) continue;
+            if (isUnchanged(old[attr], val)) continue;
             changed[attr] = val;
             hasChanged = true;
         }
@@ -210,7 +241,25 @@ assign(Model.prototype, Events, {
     // Get all of the attributes of the model at the time of the previous
     // `"change"` event.
     previousAttributes: function() {
+        // The previous record of an immutable model is never changed, so it is not copied.
+        if (this._immutable) return this._previousAttributes;
         return clone(this._previousAttributes);
+    },
+
+    // Returns the attributes an immutable model is about to set, with what the
+    // model adds to them (`dia.Element` gives an id to each of its ports).
+    // The passed object is not changed.
+    _completeAttributes: function(attrs) {
+        return attrs;
+    },
+
+    // Switches the model between replacing its `attributes` record on write
+    // (immutable) and changing it in place.
+    _setImmutable: function(isImmutable) {
+        if (this._immutable === isImmutable) return;
+        this._immutable = isImmutable;
+        // The record may be held by whoever read it while it was immutable.
+        if (!isImmutable) this.attributes = clone(this.attributes);
     },
 
     // Create a new model with identical attributes to this one.

@@ -740,9 +740,14 @@ function findRoute(from, to, isPointObstacle, opt) {
 }
 
 // resolve some of the options
-function resolveOptions(opt) {
+function resolveOptions(opt, linkView) {
 
     opt.directions = util.result(opt, 'directions');
+    if (linkView.model._immutable) {
+        // The directions get computed properties below. Those of an immutable
+        // link belong to its record, so the router works with copies.
+        opt.directions = util.toArray(opt.directions).map((direction) => util.assign({}, direction));
+    }
     opt.penalties = util.result(opt, 'penalties');
     opt.paddingBox = util.result(opt, 'paddingBox');
     opt.padding = util.result(opt, 'padding');
@@ -770,7 +775,7 @@ function resolveOptions(opt) {
 // initialization of the route finding
 function router(vertices, opt, linkView) {
 
-    resolveOptions(opt);
+    resolveOptions(opt, linkView);
 
     // enable/disable linkView perpendicular option
     linkView.options.perpendicular = !!opt.perpendicular;
