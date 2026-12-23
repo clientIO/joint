@@ -54,7 +54,7 @@
   "bugs": {
     "url": "https://github.com/clientIO/joint/issues"
   },
-  "license": "MPL-2.0",
+  "license": "MIT",
   "installConfig": {
     "hoistingLimits": "workspaces"
   },
