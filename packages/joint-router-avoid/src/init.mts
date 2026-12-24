@@ -10,6 +10,8 @@ let loadAvoidPromise: Promise<void> | null = null;
 const defaultShapeBufferDistance = 10;
 const defaultIdealNudgingDistance = 5;
 const defaultUpdateDebounceTime = 100;
+const defaultNudgeOrthogonalSegmentsConnectedToShapes = true;
+const defaultNudgeOrthogonalTouchingColinearSegments = false;
 
 /**
  * Loads the avoid WASM module on the main thread. Safe to call multiple
@@ -82,6 +84,21 @@ export interface InitAvoidOptions {
     shapeBufferDistance?: number;
     /** Spacing distance used for nudging apart overlapping corners and line segments of connectors. Defaults to `5`. */
     idealNudgingDistance?: number;
+    /**
+     * Whether the final segments of links connected to an element may be
+     * nudged apart, moving the link ends off their ports along the element's
+     * side. Set to `false` to keep every link end on its port. Applies to the
+     * whole graph. libavoid's `nudgeOrthogonalSegmentsConnectedToShapes`
+     * routing option. Defaults to `true`.
+     */
+    nudgeOrthogonalSegmentsConnectedToShapes?: boolean;
+    /**
+     * Whether collinear link segments that only touch at their ends are
+     * nudged apart. Applies to the whole graph. libavoid's
+     * `nudgeOrthogonalTouchingColinearSegments` routing option. Defaults to
+     * `false`.
+     */
+    nudgeOrthogonalTouchingColinearSegments?: boolean;
     /** Runs the avoid router inside a Worker thread instead of the main thread. Pass `true` for the defaults, or a {@link WorkerOptions} object to configure the Worker. Defaults to `false`. */
     worker?: boolean | WorkerOptions;
     /** Path to the avoid WASM binary. Defaults to the library's own resolution of the asset. */
@@ -119,20 +136,22 @@ export async function initAvoidRouter(graph: dia.Graph, options: InitAvoidOption
     const idealNudgingDistance = options.idealNudgingDistance ?? defaultIdealNudgingDistance;
     const workerOptions = typeof options.worker === 'object' ? options.worker : {};
     const updateDebounceTime = workerOptions.debounceTime ?? defaultUpdateDebounceTime;
+    const routerOptions = {
+        shapeBufferDistance,
+        idealNudgingDistance,
+        nudgeOrthogonalSegmentsConnectedToShapes: options.nudgeOrthogonalSegmentsConnectedToShapes ?? defaultNudgeOrthogonalSegmentsConnectedToShapes,
+        nudgeOrthogonalTouchingColinearSegments: options.nudgeOrthogonalTouchingColinearSegments ?? defaultNudgeOrthogonalTouchingColinearSegments
+    };
 
     if (provider instanceof WorkerProvider) {
         await provider.init({
-            shapeBufferDistance: shapeBufferDistance,
-            idealNudgingDistance: idealNudgingDistance,
+            ...routerOptions,
             updateDebounceTime: updateDebounceTime,
             libavoidFilePath: options.libavoidFilePath,
             createWorker: workerOptions.createWorker
         });
     } else {
-        await provider.init({
-            shapeBufferDistance: shapeBufferDistance,
-            idealNudgingDistance: idealNudgingDistance,
-        });
+        await provider.init(routerOptions);
     }
 
     const routerServiceOptions: RouterServiceOptions = {
