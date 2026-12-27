@@ -1519,6 +1519,23 @@ QUnit.module('joint.dia.Paper', function(hooks) {
                                 ));
                             });
 
+                            QUnit.test('it triggers render:before with the priority of the view', function(assert) {
+                                paper.freeze();
+                                const link = new joint.shapes.standard.Link();
+                                link.addTo(graph);
+                                const beforeRenderSpy = sinon.spy();
+                                const eventSpy = sinon.spy();
+                                paper.options.beforeRender = beforeRenderSpy;
+                                paper.on('render:before', eventSpy);
+                                const linkView = paper.requireView(link, { test: true });
+                                assert.equal(eventSpy.callCount, 1);
+                                assert.ok(beforeRenderSpy.calledBefore(eventSpy));
+                                assert.ok(eventSpy.calledWithExactly(
+                                    sinon.match({ priority: linkView.UPDATE_PRIORITY }),
+                                    sinon.match({ test: true })
+                                ));
+                            });
+
                             QUnit.test('it triggers no events when view requires no update', function(assert) {
                                 const link = new joint.shapes.standard.Link();
                                 link.addTo(graph, { async: false });
@@ -2174,7 +2191,7 @@ QUnit.module('joint.dia.Paper', function(hooks) {
                 await onRenderDone(testPaper);
                 await onIdle(testPaper);
 
-                assert.equal(eventsSpy.callCount, 4);
+                assert.equal(eventsSpy.callCount, 6);
 
                 graph.resetCells([new joint.shapes.standard.Rectangle()]);
 
@@ -2186,7 +2203,7 @@ QUnit.module('joint.dia.Paper', function(hooks) {
                 await onRenderDone(testPaper);
                 await onIdle(testPaper);
 
-                assert.equal(eventsSpy.callCount, 8);
+                assert.equal(eventsSpy.callCount, 12);
 
                 done();
                 testPaper.remove();
@@ -2213,7 +2230,7 @@ QUnit.module('joint.dia.Paper', function(hooks) {
                 await onRenderDone(testPaper);
                 assert.equal(cellNodesCount(testPaper), 1);
                 await onIdle(testPaper);
-                assert.equal(eventsSpy.callCount, 2);
+                assert.equal(eventsSpy.callCount, 3);
 
                 done();
                 testPaper.remove();
@@ -2479,6 +2496,51 @@ QUnit.module('joint.dia.Paper', function(hooks) {
                         new joint.shapes.standard.Rectangle()
                     ]);
                     paper.unfreeze({ batchSize: 1, progress: progressSpy });
+                });
+
+                QUnit.test('render:before', function(assert) {
+                    paper.freeze();
+                    const rect = new joint.shapes.standard.Rectangle();
+                    const link = new joint.shapes.standard.Link();
+                    graph.resetCells([rect, link]);
+                    const events = [];
+                    paper.on('render:before', (stats) => {
+                        events.push(['before', stats.priority, !!rect.findView(paper).el.firstChild]);
+                    });
+                    paper.on('render:done', (stats) => events.push(['done', stats.priority]));
+                    paper.updateViews();
+                    assert.deepEqual(events, [['before', 0, false], ['done', 0]]);
+                    // Only a link is scheduled
+                    events.length = 0;
+                    link.set('vertices', [{ x: 10, y: 10 }]);
+                    paper.updateViews();
+                    assert.deepEqual(events, [['before', 1, true], ['done', 1]]);
+                    // Nothing is scheduled
+                    events.length = 0;
+                    paper.updateViews();
+                    const none = Number.MAX_SAFE_INTEGER;
+                    assert.deepEqual(events, [['before', none, true], ['done', none]]);
+                    // Silent
+                    events.length = 0;
+                    paper.updateViews({ silent: true });
+                    assert.deepEqual(events, []);
+                });
+
+                QUnit.test('render:before in an asynchronous update', function(assert) {
+                    const done = assert.async();
+                    paper.freeze();
+                    graph.resetCells([
+                        new joint.shapes.standard.Rectangle(),
+                        new joint.shapes.standard.Rectangle()
+                    ]);
+                    const spy = sinon.spy();
+                    paper.on('render:before', spy);
+                    paper.on('render:done', () => {
+                        // Triggered once for an update split into several batches
+                        assert.ok(spy.calledOnceWith(sinon.match({ priority: 0 })));
+                        done();
+                    });
+                    paper.unfreeze({ batchSize: 1 });
                 });
 
                 QUnit.test('afterRender, beforeRender', function(assert) {

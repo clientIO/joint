@@ -1717,6 +1717,8 @@ export namespace Paper {
         updated: number;
     }
 
+    type BeforeRenderStats = Pick<RenderStats, 'priority'>;
+
     interface UpdateVisibilityStats {
         mounted: number;
         unmounted: number;
@@ -2028,6 +2030,7 @@ export namespace Paper {
         'link:snap:connect': (linkView: LinkView, evt: Event, newCellView: CellView, newCellViewMagnet: SVGElement, arrowhead: LinkEnd) => void;
         'link:snap:disconnect': (linkView: LinkView, evt: Event, prevCellView: CellView, prevCellViewMagnet: SVGElement, arrowhead: LinkEnd) => void;
         // render
+        'render:before': (stats: BeforeRenderStats, opt: any) => void;
         'render:done': (stats: UpdateStats, opt: any) => void;
         'render:idle': (opt: Paper.UpdateViewsAsyncOptions) => void;
         // paper

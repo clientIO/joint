@@ -1638,7 +1638,7 @@ export const Paper = View.extend({
     dumpView: function(view, opt = {}) {
         const flag = this.dumpViewUpdate(view);
         if (!flag) return 0;
-        this.notifyBeforeRender(opt);
+        this.notifyBeforeRender(opt, view.UPDATE_PRIORITY);
         const leftover = this.updateView(view, flag, opt);
         const stats = { updated: 1, priority: view.UPDATE_PRIORITY };
         this.notifyAfterRender(stats, opt);
@@ -1853,14 +1853,28 @@ export const Paper = View.extend({
         updates.id = nextFrame(this.updateViewsAsync, this, opt, data);
     },
 
-    notifyBeforeRender: function(opt = {}) {
+    // The lowest priority of the scheduled updates (`MIN_PRIORITY` if there are none).
+    _getScheduledPriority: function() {
+        const { priorities } = this._updates;
+        // The priorities are integer keys, which are enumerated in ascending order.
+        for (const priority in priorities) {
+            for (const _key in priorities[priority]) return Number(priority);
+        }
+        return MIN_PRIORITY;
+    },
+
+    notifyBeforeRender: function(opt = {}, priority) {
         if (opt.silent) return;
         let beforeFn = opt.beforeRender;
         if (typeof beforeFn !== 'function') {
             beforeFn = this.options.beforeRender;
-            if (typeof beforeFn !== 'function') return;
         }
-        beforeFn.call(this, opt, this);
+        if (typeof beforeFn === 'function') {
+            beforeFn.call(this, opt, this);
+        }
+        // The callback might have scheduled more updates, so the priority is read after it.
+        const stats = { priority: priority === undefined ? this._getScheduledPriority() : priority };
+        this.trigger('render:before', stats, opt);
     },
 
     notifyAfterRender: function(stats, opt = {}) {

@@ -576,7 +576,7 @@ QUnit.module('linkTools', function(hooks) {
             simulate.mouseup({ el: paper.el });
 
             assert.deepEqual(
-                events.filter((event) => event !== 'render:done'),
+                events.filter((event) => !['render:before', 'render:done'].includes(event)),
                 [
                     'cell:pointerdown',
                     'link:pointerdown',
