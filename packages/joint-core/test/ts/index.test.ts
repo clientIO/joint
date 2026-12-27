@@ -221,6 +221,10 @@ paper.on('custom', () => {
 });
 
 paper.on({
+    'render:before': function(stats) {
+        const priority: number = stats.priority;
+        paper.trigger('custom', priority);
+    },
     'render:done': function(stats) {
         if (stats.priority > 2) {
             paper.on('custom-event', function(paper: joint.dia.Paper) {
