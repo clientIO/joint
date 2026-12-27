@@ -3,6 +3,10 @@ import { clone, isPlainObject, isFunction, isString, isNumber } from '../util/in
 import { Point, Polyline } from '../g/index.mjs';
 import { getComputedLabel, getComputedLabelPosition } from './link-labels.mjs';
 
+// Links whose point is being computed by `getPointFromConnectedLink()`.
+// Used to stop the recursion when links are connected to each other in a cycle.
+const linksInProgress = new Set();
+
 // Link base model.
 // --------------------------
 
@@ -450,7 +454,26 @@ export const Link = Cell.extend({
     },
 
     getPointFromConnectedLink: function(/* link, endType */) {
-        return this.getPolyline().pointAt(0.5);
+        if (linksInProgress.has(this)) {
+            // The link ends (directly or through other links) on itself.
+            // Leave out the ends connected to links to break the cycle.
+            return this._getPolylineWithoutLinkEnds().pointAt(0.5) || new Point(0, 0);
+        }
+        linksInProgress.add(this);
+        try {
+            return this.getPolyline().pointAt(0.5);
+        } finally {
+            linksInProgress.delete(this);
+        }
+    },
+
+    _getPolylineWithoutLinkEnds: function() {
+        const points = this.vertices().map(Point);
+        const sourceCell = this.getSourceCell();
+        if (!sourceCell || !sourceCell.isLink()) points.unshift(this.getSourcePoint());
+        const targetCell = this.getTargetCell();
+        if (!targetCell || !targetCell.isLink()) points.push(this.getTargetPoint());
+        return new Polyline(points);
     },
 
     getPolyline: function() {
