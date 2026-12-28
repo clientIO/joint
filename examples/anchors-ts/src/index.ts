@@ -1,4 +1,4 @@
-import { dia, shapes, util } from '@joint/core';
+import { connectionStrategies, dia, elementTools, g, linkTools, shapes, util } from '@joint/core';
 
 const cellNamespace = {
     ...shapes,
@@ -15,7 +15,8 @@ const paper = new dia.Paper({
     overflow: true,
     model: graph,
     cellViewNamespace: cellNamespace,
-    gridSize: 1,
+    gridSize: 20,
+    drawGrid: { name: 'mesh' },
     async: true,
     defaultConnectionPoint: {
         name: 'anchor'
@@ -121,9 +122,71 @@ function createPair(graph,{
     });
     graph.addCells([sourceEl, targetEl, link]);
     y += 200;
-    return [sourceEl, targetEl, link];
+    return { sourceEl, targetEl, link };
 }
 
+// Snap to grid
+// ------------
+// Resize the elements by the handle in their corner, and drag the arrowheads to pin
+// the link ends to other points. With `snapToGrid`, the link ends stay on the grid.
+
+class ResizeControl extends elementTools.Control {
+
+    protected getPosition(view: dia.ElementView) {
+        const { width, height } = view.model.size();
+        return { x: width, y: height };
+    }
+
+    protected setPosition(view: dia.ElementView, coordinates: g.Point) {
+        // The size is not snapped, so that the relative anchors get off the grid.
+        view.model.resize(Math.max(coordinates.x, 40), Math.max(coordinates.y, 40));
+    }
+}
+
+const snapToGridEl = document.getElementById('snap-to-grid') as HTMLInputElement;
+
+const snapPairs = [
+    createPair(graph, {
+        sourceAnchor: { name: 'topLeft', args: { dx: '100%', dy: '37%' }},
+        sourceLabel: 'topLeft\ndx=100%, dy=37%',
+        targetAnchor: { name: 'topLeft', args: { dy: '45%' }},
+        targetLabel: 'topLeft\ndy=45%'
+    }),
+    createPair(graph, {
+        sourceAttributes: { angle: 90 },
+        sourceAnchor: { name: 'topLeft', args: { dx: '47%', rotate: true }},
+        sourceLabel: 'topLeft\ndx=47%\nrotate=true',
+        targetAnchor: { name: 'topLeft', args: { dy: '45%' }},
+        targetLabel: 'topLeft\ndy=45%'
+    })
+];
+
+function updateSnapToGrid() {
+    const snapToGrid = snapToGridEl.checked;
+    snapPairs.forEach(({ link }) => {
+        link.prop('source/anchor/args/snapToGrid', snapToGrid);
+        link.prop('target/anchor/args/snapToGrid', snapToGrid);
+    });
+    paper.options.connectionStrategy = connectionStrategies.pin({ relative: true, clamp: true, snapToGrid });
+}
+
+snapPairs.forEach(({ sourceEl, targetEl, link }) => {
+    link.router('rightAngle');
+    [sourceEl, targetEl].forEach((element) => {
+        element.findView(paper).addTools(new dia.ToolsView({
+            tools: [new ResizeControl({ selector: null })]
+        }));
+    });
+    link.findView(paper).addTools(new dia.ToolsView({
+        tools: [new linkTools.SourceArrowhead(), new linkTools.TargetArrowhead()]
+    }));
+});
+
+snapToGridEl.addEventListener('change', updateSnapToGrid);
+updateSnapToGrid();
+
+// Built-in anchors
+// ----------------
 
 createPair(graph, {
     sourceAnchor: {
