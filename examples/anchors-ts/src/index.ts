@@ -18,6 +18,9 @@ const paper = new dia.Paper({
     gridSize: 20,
     drawGrid: { name: 'mesh' },
     async: true,
+    // Connect the dragged arrowhead also when the pointer is just outside of an element.
+    // The `clamp` option of the `pin()` strategy below then puts the link end on the border.
+    snapLinks: { radius: 30 },
     defaultConnectionPoint: {
         name: 'anchor'
     }
