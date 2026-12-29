@@ -10,10 +10,10 @@ function abs2rel(absolute, max) {
     return `${relative}%`;
 }
 
-export function pin({ relative = false, useModelGeometry = false, clamp = false } = {}) {
+export function pin({ relative = false, useModelGeometry = false, clamp = false, snapToGrid = false } = {}) {
 
     // A copy, so that modifying the options passed in does not change the strategy.
-    const opt = { relative, useModelGeometry, clamp };
+    const opt = { relative, useModelGeometry, clamp, snapToGrid };
 
     return function(end, view, magnet, coords) {
         var fn = (view.isNodeConnection(magnet)) ? pinnedLinkEnd : pinnedElementEnd;
@@ -23,7 +23,7 @@ export function pin({ relative = false, useModelGeometry = false, clamp = false 
 
 function pinnedElementEnd(opt, end, view, magnet, coords) {
 
-    const { relative, useModelGeometry, clamp } = opt;
+    const { relative, useModelGeometry, clamp, snapToGrid } = opt;
     const element = view.model;
     const angle = element.angle();
 
@@ -55,6 +55,7 @@ function pinnedElementEnd(opt, end, view, magnet, coords) {
 
     const args = { dx, dy, rotate: true };
     if (useModelGeometry) args.useModelGeometry = true;
+    if (snapToGrid) args.snapToGrid = snapToGrid;
 
     end.anchor = {
         name: 'topLeft',

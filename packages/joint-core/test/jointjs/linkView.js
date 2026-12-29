@@ -1056,6 +1056,102 @@ QUnit.module('linkView', function(hooks) {
             linkView.model.removeProp('target/id');
             assert.ok(targetAnchorSpy.notCalled);
         });
+
+        QUnit.module('snapToGrid', function(hooks) {
+
+            hooks.beforeEach(function() {
+                paper.options.gridSize = 10;
+                r1.position(5, 0);
+                r1.size(100, 70);
+            });
+
+            function getAnchor(name, args) {
+                linkView.model.source(r1, { anchor: { name, args }});
+                return linkView.sourceAnchor.toString();
+            }
+
+            [false, true].forEach(function(useModelGeometry) {
+
+                QUnit.test(`snaps along the side (useModelGeometry: ${useModelGeometry})`, function(assert) {
+                    const args = { useModelGeometry, snapToGrid: true };
+                    assert.equal(getAnchor('topLeft', { ...args, dy: '25%' }), '5@20', 'left side');
+                    assert.equal(getAnchor('topLeft', { ...args, dx: '100%', dy: '25%' }), '105@20', 'right side');
+                    assert.equal(getAnchor('topLeft', { ...args, dx: '37%' }), '40@0', 'top side');
+                    assert.equal(getAnchor('bottomRight', { ...args, dx: -33 }), '70@70', 'bottom side');
+                    assert.equal(getAnchor('right', args), '105@40', 'middle of a side');
+                    assert.equal(getAnchor('topLeft', args), '5@0', 'corner');
+                    assert.equal(getAnchor('topLeft', { ...args, dx: 28, dy: 33 }), '30@30', 'inside');
+                });
+            });
+
+            QUnit.test('is off by default', function(assert) {
+                assert.equal(getAnchor('topLeft', { dy: 17 }), '5@17');
+                assert.equal(getAnchor('topLeft', { dy: 17, snapToGrid: false }), '5@17');
+                assert.equal(getAnchor('topLeft', { dy: 17, snapToGrid: 0 }), '5@17');
+            });
+
+            QUnit.test('accepts a grid size', function(assert) {
+                assert.equal(getAnchor('topLeft', { dy: 17, snapToGrid: 25 }), '5@25');
+            });
+
+            QUnit.test('keeps an offset outside of the element', function(assert) {
+                assert.equal(getAnchor('right', { dx: 13, snapToGrid: true }), '118@40');
+            });
+
+            QUnit.test('does not leave the element', function(assert) {
+                r1.position(4, 0);
+                assert.equal(getAnchor('topLeft', { dx: 0.5, snapToGrid: true }), '10@0', 'start of the side');
+                r1.position(6, 0);
+                assert.equal(getAnchor('topLeft', { dx: 99.5, snapToGrid: true }), '100@0', 'end of the side');
+                r1.position(5, 12);
+                r1.size(100, 6);
+                assert.equal(getAnchor('topLeft', { dy: 2, snapToGrid: true }), '5@14', 'no grid line on the side');
+            });
+
+            QUnit.test('stays on the grid when the element is resized', function(assert) {
+                getAnchor('topLeft', { dy: '25%', snapToGrid: true });
+                r1.size(100, 110);
+                assert.equal(linkView.sourceAnchor.toString(), '5@30');
+            });
+
+            QUnit.test('rotated element', function(assert) {
+                // rotated by 90 degrees, the bbox is (20, -15, 70, 100)
+                r1.rotate(90, true);
+                assert.equal(getAnchor('topLeft', { dy: '25%', snapToGrid: true }), '20@10', 'rotate: false');
+                assert.equal(getAnchor('topLeft', { dy: '25%', rotate: true, snapToGrid: true }), '70@-15', 'rotate: true, 90');
+                r1.rotate(180, true);
+                assert.equal(getAnchor('topLeft', { dy: '25%', rotate: true, snapToGrid: true }), '105@50', 'rotate: true, 180');
+                r1.rotate(30, true);
+                const args = { dy: '25%', rotate: true };
+                assert.equal(getAnchor('topLeft', { ...args, snapToGrid: true }), getAnchor('topLeft', args), 'rotate: true, 30');
+            });
+
+            QUnit.test('rotated element with the edges on the grid', function(assert) {
+                // The edges of the rotated bbox are off the grid by a rounding error.
+                r1.position(0, 0);
+                r1.size(100, 60);
+                const args = { dy: 3, rotate: true, snapToGrid: 20 };
+                r1.rotate(180, true);
+                assert.equal(getAnchor('topLeft', args), '100@60', '180');
+                r1.rotate(270, true);
+                assert.equal(getAnchor('topLeft', args), '20@80', '270');
+            });
+
+            QUnit.test('port', function(assert) {
+                r1.prop('ports/groups/g1', {
+                    position: { name: 'absolute', args: { x: 0, y: 28 }},
+                    size: { width: 20, height: 30 }
+                });
+                r1.addPort({ id: 'p1', group: 'g1' });
+                // the bbox of the port is (-5, 13, 20, 30)
+                linkView.model.source({
+                    id: r1.id,
+                    port: 'p1',
+                    anchor: { name: 'left', args: { useModelGeometry: true, snapToGrid: true }}
+                });
+                assert.equal(linkView.sourceAnchor.toString(), '-5@30');
+            });
+        });
     });
 
     QUnit.module('connectionPoints', function() {
@@ -1346,6 +1442,21 @@ QUnit.module('linkView', function(hooks) {
                 joint.connectionStrategies.pin({ relative: true, useModelGeometry: true })(end, rv1, rv1.findPortNode('p1'), new g.Point(45, 0));
                 assert.equal(end.anchor.args.dx, '25%');
                 assert.equal(end.anchor.args.dy, '50%');
+            });
+
+            QUnit.test('snapToGrid', function(assert) {
+
+                paper.options.gridSize = 10;
+                r1.position(0, 0);
+                r1.size(100, 50);
+                const coords = new g.Point(100, 23);
+                [[true, '100@20'], [15, '100@30']].forEach(function([snapToGrid, expected]) {
+                    const end = { id: r1.id };
+                    joint.connectionStrategies.pin({ snapToGrid })(end, rv1, rv1.el, coords);
+                    assert.deepEqual(end.anchor.args, { dx: 100, dy: 23, rotate: true, snapToGrid });
+                    linkView.model.target(end);
+                    assert.equal(linkView.targetAnchor.toString(), expected);
+                });
             });
 
             [false, true].forEach(function(useModelGeometry) {

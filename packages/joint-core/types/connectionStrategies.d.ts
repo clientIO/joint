@@ -31,6 +31,13 @@ export interface PinOptions {
      * @default false
      */
     clamp?: boolean;
+    /**
+     * Set the `snapToGrid` argument of the created anchor: `true` for the `gridSize` of the paper, or a number.
+     * The stored offsets are not snapped.
+     * It has no effect on a link end.
+     * @default false
+     */
+    snapToGrid?: boolean | number;
 }
 
 /**

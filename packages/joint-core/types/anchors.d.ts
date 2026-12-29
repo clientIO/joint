@@ -13,6 +13,15 @@ export interface RotateAnchorArguments extends ElementAnchorArguments {
 export interface BBoxAnchorArguments extends RotateAnchorArguments {
     dx?: number | string;
     dy?: number | string;
+    /**
+     * Snap the anchor to the grid, in paper coordinates. `true` uses the `gridSize` of the paper.
+     * An anchor on a side of the bbox moves along the side only, and never past its ends.
+     * An offset outside of the bbox is kept.
+     * It is applied when the link updates, not when `gridSize` changes or a parent element moves the link along.
+     * It has no effect with `rotate: true` on an element rotated by an angle that is not a multiple of 90.
+     * @default false
+     */
+    snapToGrid?: boolean | number;
 }
 
 export interface PaddingAnchorArguments extends ElementAnchorArguments {

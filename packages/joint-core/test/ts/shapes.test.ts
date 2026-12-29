@@ -126,12 +126,14 @@ const paper = new joint.dia.Paper({
 });
 
 paper.options.connectionStrategy = joint.connectionStrategies.pin({ relative: true, useModelGeometry: true, clamp: true });
+paper.options.connectionStrategy = joint.connectionStrategies.pin({ snapToGrid: true });
+paper.options.connectionStrategy = joint.connectionStrategies.pin({ snapToGrid: 20 });
 
 graph.addCells([customRect, myShape]);
 
 new joint.shapes.standard.Link()
     .source(customRect, {
-        anchor: { name: 'bottomLeft' },
+        anchor: { name: 'bottomLeft', args: { dx: '40%', snapToGrid: true }},
         connectionPoint: { name: 'boundary', args: { offset: 5 }}
     })
     .target(myShape, {

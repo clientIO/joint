@@ -1,5 +1,5 @@
 import * as util from '../util/index.mjs';
-import { toRad } from '../g/index.mjs';
+import { Rect, snapToGrid, toRad } from '../g/index.mjs';
 import { resolveRef } from '../linkAnchors/index.mjs';
 
 const Side = {
@@ -92,6 +92,34 @@ function getMiddleSide(rect, point, opt, endType) {
     }
 }
 
+// Coordinates closer to the edge than this lie on the edge. It absorbs the rounding errors
+// of measured and rotated boxes, and matches the precision the link view rounds anchors to.
+const EDGE_TOLERANCE = 0.01;
+
+// Snap a coordinate that lies between the two edges to the closest grid line between them.
+// A coordinate on an edge or outside of the edges does not change, nor does one with no
+// grid line to snap to.
+function snapCoordinateToGrid(value, min, max, gridSize) {
+    if (value <= min + EDGE_TOLERANCE || value >= max - EDGE_TOLERANCE) return value;
+    // A grid line on an edge is still between the edges.
+    const start = min - EDGE_TOLERANCE;
+    const end = max + EDGE_TOLERANCE;
+    let snapped = snapToGrid(value, gridSize);
+    if (snapped < start) {
+        snapped += gridSize;
+    } else if (snapped > end) {
+        snapped -= gridSize;
+    }
+    return (snapped < start || snapped > end) ? value : snapped;
+}
+
+function snapAnchorToGrid(anchor, bbox, gridSize) {
+    const { x, y, width, height } = bbox;
+    anchor.x = snapCoordinateToGrid(anchor.x, x, x + width, gridSize);
+    anchor.y = snapCoordinateToGrid(anchor.y, y, y + height, gridSize);
+    return anchor;
+}
+
 function bboxWrapper(method) {
 
     return function(elementView, magnet, ref, opt, endType, linkView) {
@@ -150,7 +178,24 @@ function bboxWrapper(method) {
             }
         }
 
-        return (rotate) ? anchor.rotate(center, -angle) : anchor;
+        if (rotate) anchor.rotate(center, -angle);
+
+        const gridSize = (opt.snapToGrid === true) ? linkView.paper.options.gridSize : opt.snapToGrid;
+        if (gridSize > 0) {
+            if (!rotate || angle === 0) {
+                snapAnchorToGrid(anchor, bbox, gridSize);
+            } else if (angle % 90 === 0) {
+                // The sides are still parallel to the axes.
+                const rotatedBBox = Rect.fromPointUnion(
+                    bbox.origin().rotate(center, -angle),
+                    bbox.corner().rotate(center, -angle)
+                );
+                snapAnchorToGrid(anchor, rotatedBBox, gridSize);
+            }
+            // There is no axis to snap along on a slanted side.
+        }
+
+        return anchor;
     };
 }
 
