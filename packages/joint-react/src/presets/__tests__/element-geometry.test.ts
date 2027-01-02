@@ -51,10 +51,10 @@ describe('presets / element-geometry', () => {
     expect(geometry?.toString()).toBe('-10@-5 10@5');
   });
 
-  it('returns a polyline for a path port', () => {
+  it('returns a polygon for a path port', () => {
     const element = createElement({ out: { shape: TRIANGLE_PATH } });
     const geometry = defaultElementGeometry({ model: element, port: 'out' });
-    expect(geometry?.type).toBe(g.types.Polyline);
+    expect(geometry?.type).toBe(g.types.Polygon);
     expect(bboxOf(geometry)).toBe('-10@-10 10@10');
   });
 
@@ -68,7 +68,7 @@ describe('presets / element-geometry', () => {
     for (const path of paths) {
       const element = createElement({ out: { shape: path } });
       const geometry = defaultElementGeometry({ model: element, port: 'out' });
-      expect(geometry?.type).toBe(g.types.Polyline);
+      expect(geometry?.type).toBe(g.types.Polygon);
     }
   });
 
