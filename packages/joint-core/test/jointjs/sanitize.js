@@ -1853,5 +1853,490 @@ QUnit.module('util sanitizers', function() {
             assert.notOk(name in joint.V.attributeNames);
             assert.notOk(`${name}Nested` in joint.V.attributeNames);
         });
+
+        QUnit.module('`strip` option', function() {
+
+            const getElementJSON = function() {
+                return {
+                    id: 'e', type: 'standard.Rectangle',
+                    position: { x: 10, y: 20 },
+                    data: { markup: 'x', attrs: { a: 1 }},
+                    markup: [{ tagName: 'rect', selector: 'body' }],
+                    portMarkup: [{ tagName: 'circle', selector: 'portBody' }],
+                    portLabelMarkup: [{ tagName: 'text', selector: 'portLabel' }],
+                    attrs: { body: { fill: 'red', onclick: 'x' }},
+                    ports: {
+                        groups: {
+                            in: {
+                                position: 'left',
+                                markup: [{ tagName: 'rect', selector: 'portBody' }],
+                                attrs: { portBody: { fill: 'blue' }},
+                                label: {
+                                    markup: [{ tagName: 'text', selector: 'portLabel' }],
+                                    position: { name: 'left', args: { y: 5, attrs: { portLabel: { fill: 'blue' }}}}
+                                }
+                            }
+                        },
+                        items: [{
+                            id: 'p', group: 'in', args: { y: 10 },
+                            markup: [{ tagName: 'circle', selector: 'portBody' }],
+                            attrs: { portBody: { fill: 'green' }},
+                            label: {
+                                markup: [{ tagName: 'text', selector: 'portLabel' }],
+                                position: { name: 'right', args: { attrs: { portLabel: { fill: 'green' }}}}
+                            }
+                        }]
+                    }
+                };
+            };
+
+            const getLinkJSON = function() {
+                return {
+                    id: 'l', type: 'standard.Link',
+                    source: { id: 'e' }, target: { x: 100, y: 100 },
+                    vertices: [{ x: 50, y: 50 }],
+                    markup: [{ tagName: 'path', selector: 'line' }],
+                    labelMarkup: [{ tagName: 'text', selector: 'text' }],
+                    attrs: { line: { stroke: 'red' }},
+                    defaultLabel: {
+                        markup: [{ tagName: 'text', selector: 'text' }],
+                        attrs: { text: { fill: 'red' }},
+                        position: { distance: 0.5 }
+                    },
+                    labels: [{
+                        markup: [{ tagName: 'text', selector: 'text' }],
+                        attrs: { text: { text: 'label' }},
+                        position: { distance: 0.2 }
+                    }]
+                };
+            };
+
+            const sanitizeGraph = function(strip, reports, opt) {
+                return joint.util.sanitizeGraphJSON({ cells: [getElementJSON(), getLinkJSON()] }, Object.assign({
+                    cellNamespace: joint.shapes,
+                    strip,
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                }, opt));
+            };
+
+            QUnit.test('nothing is stripped by default', function(assert) {
+                [undefined, null, []].forEach((strip) => {
+                    const reports = [];
+                    const { cells } = sanitizeGraph(strip, reports);
+                    const element = getElementJSON();
+                    delete element.attrs.body.onclick;
+                    delete element.ports.items[0].label.markup;
+                    assert.deepEqual(cells, [element, getLinkJSON()]);
+                    assert.deepEqual(reports.sort(), [
+                        'cells/0/attrs/body/onclick: unsafe attribute',
+                        'cells/0/ports/items/0/label/markup: the label markup would be merged with the label markup of the group'
+                    ]);
+                });
+            });
+
+            QUnit.test('`markup`: all the markup is removed', function(assert) {
+                const reports = [];
+                const { cells: [element, link] } = sanitizeGraph(['markup'], reports);
+                assert.deepEqual(element, {
+                    id: 'e', type: 'standard.Rectangle',
+                    position: { x: 10, y: 20 },
+                    data: { markup: 'x', attrs: { a: 1 }},
+                    attrs: { body: { fill: 'red' }},
+                    ports: {
+                        groups: {
+                            in: {
+                                position: 'left',
+                                attrs: { portBody: { fill: 'blue' }},
+                                label: { position: { name: 'left', args: { y: 5, attrs: { portLabel: { fill: 'blue' }}}}}
+                            }
+                        },
+                        items: [{
+                            id: 'p', group: 'in', args: { y: 10 },
+                            attrs: { portBody: { fill: 'green' }},
+                            label: { position: { name: 'right', args: { attrs: { portLabel: { fill: 'green' }}}}}
+                        }]
+                    }
+                });
+                assert.deepEqual(link, {
+                    id: 'l', type: 'standard.Link',
+                    source: { id: 'e' }, target: { x: 100, y: 100 },
+                    vertices: [{ x: 50, y: 50 }],
+                    attrs: { line: { stroke: 'red' }},
+                    defaultLabel: { attrs: { text: { fill: 'red' }}, position: { distance: 0.5 }},
+                    labels: [{ attrs: { text: { text: 'label' }}, position: { distance: 0.2 }}]
+                });
+                assert.deepEqual(reports.sort(), [
+                    'cells/0/attrs/body/onclick: unsafe attribute',
+                    'cells/0/markup: markup is stripped',
+                    'cells/0/portLabelMarkup: markup is stripped',
+                    'cells/0/portMarkup: markup is stripped',
+                    'cells/0/ports/groups/in/label/markup: markup is stripped',
+                    'cells/0/ports/groups/in/markup: markup is stripped',
+                    'cells/0/ports/items/0/label/markup: markup is stripped',
+                    'cells/0/ports/items/0/markup: markup is stripped',
+                    'cells/1/defaultLabel/markup: markup is stripped',
+                    'cells/1/labelMarkup: markup is stripped',
+                    'cells/1/labels/0/markup: markup is stripped',
+                    'cells/1/markup: markup is stripped'
+                ]);
+            });
+
+            QUnit.test('`attrs`: all the attributes are removed', function(assert) {
+                const reports = [];
+                const { cells: [element, link] } = sanitizeGraph(['attrs'], reports);
+                const expectedElement = getElementJSON();
+                delete expectedElement.attrs;
+                delete expectedElement.ports.groups.in.attrs;
+                delete expectedElement.ports.groups.in.label.position.args.attrs;
+                delete expectedElement.ports.items[0].attrs;
+                delete expectedElement.ports.items[0].label.position.args.attrs;
+                // (the markup is sanitized as before)
+                delete expectedElement.ports.items[0].label.markup;
+                assert.deepEqual(element, expectedElement);
+                const expectedLink = getLinkJSON();
+                delete expectedLink.attrs;
+                delete expectedLink.defaultLabel.attrs;
+                delete expectedLink.labels[0].attrs;
+                assert.deepEqual(link, expectedLink);
+                // (the unsafe attribute is not reported: the stripped `attrs` are not visited)
+                assert.deepEqual(reports.sort(), [
+                    'cells/0/attrs: `attrs` are stripped',
+                    'cells/0/ports/groups/in/attrs: `attrs` are stripped',
+                    'cells/0/ports/groups/in/label/position/args/attrs: `attrs` are stripped',
+                    'cells/0/ports/items/0/attrs: `attrs` are stripped',
+                    'cells/0/ports/items/0/label/markup: the label markup would be merged with the label markup of the group',
+                    'cells/0/ports/items/0/label/position/args/attrs: `attrs` are stripped',
+                    'cells/1/attrs: `attrs` are stripped',
+                    'cells/1/defaultLabel/attrs: `attrs` are stripped',
+                    'cells/1/labels/0/attrs: `attrs` are stripped'
+                ]);
+            });
+
+            QUnit.test('`markup` and `attrs`: the cells are rendered with the markup and the attributes of their shapes', function(assert) {
+                const reports = [];
+                const json = sanitizeGraph(['markup', 'attrs'], reports);
+                assert.deepEqual(json.cells, [{
+                    id: 'e', type: 'standard.Rectangle',
+                    position: { x: 10, y: 20 },
+                    data: { markup: 'x', attrs: { a: 1 }},
+                    ports: {
+                        groups: { in: { position: 'left', label: { position: { name: 'left', args: { y: 5 }}}}},
+                        items: [{ id: 'p', group: 'in', args: { y: 10 }, label: { position: { name: 'right', args: {}}}}]
+                    }
+                }, {
+                    id: 'l', type: 'standard.Link',
+                    source: { id: 'e' }, target: { x: 100, y: 100 },
+                    vertices: [{ x: 50, y: 50 }],
+                    defaultLabel: { position: { distance: 0.5 }},
+                    labels: [{ position: { distance: 0.2 }}]
+                }]);
+                assert.equal(reports.length, 19);
+
+                graph.fromJSON(json);
+                const element = graph.getCell('e');
+                const defaults = new joint.shapes.standard.Rectangle();
+                assert.deepEqual(element.get('attrs'), defaults.get('attrs'));
+                assert.notOk(element.has('markup'));
+                assert.ok(paper.findViewByModel(element).findNode('body'));
+                assert.ok(paper.findViewByModel(element).findPortNode('p'));
+                assert.ok(paper.findViewByModel(graph.getCell('l')).findNode('line'));
+            });
+
+            QUnit.test('the stripped parts are not sanitized', function(assert) {
+                const reports = [];
+                const json = joint.util.sanitizeCellJSON({
+                    type: 'standard.Rectangle',
+                    // (not parsed in lenient mode, not reported as string markup in strict mode)
+                    markup: '<script>x</script><rect/>',
+                    // (not of the expected type)
+                    portMarkup: { length: 1, 0: { tagName: 'script' }},
+                    attrs: 'invalid',
+                    ports: { items: [{ id: 'p', attrs: { portBody: { onclick: 'x', href: 'javascript:x' }}}] }
+                }, {
+                    cellNamespace: joint.shapes,
+                    strict: false,
+                    strip: ['markup', 'attrs'],
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+                assert.deepEqual(json, { type: 'standard.Rectangle', ports: { items: [{ id: 'p' }] }});
+                assert.deepEqual(reports.sort(), [
+                    'attrs: `attrs` are stripped',
+                    'markup: markup is stripped',
+                    'portMarkup: markup is stripped',
+                    'ports/items/0/attrs: `attrs` are stripped'
+                ]);
+
+                ['markup', 'attrs'].forEach((value) => {
+                    const strictReports = [];
+                    joint.util.sanitizeCellJSON({ type: 'standard.Rectangle', markup: '<rect/>', attrs: { body: { onclick: 'x' }}}, {
+                        cellNamespace: joint.shapes,
+                        strip: [value],
+                        onRemove: (path, reason) => strictReports.push(`${path.join('/')}: ${reason}`)
+                    });
+                    assert.deepEqual(strictReports.sort(), (value === 'markup')
+                        ? ['attrs/body/onclick: unsafe attribute', 'markup: markup is stripped']
+                        : ['attrs: `attrs` are stripped', 'markup: string markup is not allowed']);
+                });
+            });
+
+            QUnit.test('an empty value is removed without a report, `null` is kept', function(assert) {
+                const reports = [];
+                const json = joint.util.sanitizeGraphJSON({ cells: [{
+                    type: 'standard.Rectangle',
+                    markup: [],
+                    portMarkup: '',
+                    portLabelMarkup: null,
+                    attrs: {},
+                    ports: { groups: { in: { markup: null, attrs: null }}, items: [{ id: 'p', markup: [], attrs: {}}] }
+                }, {
+                    type: 'standard.Link',
+                    markup: null,
+                    attrs: null,
+                    labels: [{ markup: '', attrs: {}}]
+                }, {
+                    // (an empty selector is not an empty value)
+                    type: 'standard.Rectangle',
+                    attrs: { body: {}}
+                }] }, {
+                    cellNamespace: joint.shapes,
+                    strip: ['markup', 'attrs'],
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+                assert.deepEqual(json.cells, [{
+                    type: 'standard.Rectangle',
+                    portLabelMarkup: null,
+                    ports: { groups: { in: { markup: null, attrs: null }}, items: [{ id: 'p' }] }
+                }, {
+                    type: 'standard.Link',
+                    markup: null,
+                    attrs: null,
+                    labels: [{}]
+                }, {
+                    type: 'standard.Rectangle'
+                }]);
+                assert.deepEqual(reports, ['cells/2/attrs: `attrs` are stripped']);
+            });
+
+            QUnit.test('a value which is not of the expected type is reported', function(assert) {
+                const reports = [];
+                const json = joint.util.sanitizeCellJSON({
+                    type: 'standard.Rectangle',
+                    markup: true,
+                    portMarkup: 0,
+                    attrs: 5,
+                    ports: { items: [{ id: 'p', markup: { length: 0 }, attrs: [1] }] }
+                }, {
+                    cellNamespace: joint.shapes,
+                    strip: ['markup', 'attrs'],
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+                assert.deepEqual(json, { type: 'standard.Rectangle', ports: { items: [{ id: 'p' }] }});
+                assert.deepEqual(reports.sort(), [
+                    'attrs: `attrs` are stripped',
+                    'markup: markup is stripped',
+                    'portMarkup: markup is stripped',
+                    'ports/items/0/attrs: `attrs` are stripped',
+                    'ports/items/0/markup: markup is stripped'
+                ]);
+            });
+
+            QUnit.test('the `__proto__` keys of a stripped part are reported on their own', function(assert) {
+                const reports = [];
+                const json = joint.util.sanitizeCellJSON(JSON.parse(`{
+                    "type": "standard.Rectangle",
+                    "attrs": { "__proto__": { "a": 1 }, "body": { "fill": "red" }},
+                    "ports": { "items": [{ "id": "p", "attrs": { "__proto__": { "a": 1 }}}] }
+                }`), {
+                    cellNamespace: joint.shapes,
+                    strip: ['attrs'],
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+                assert.deepEqual(json, { type: 'standard.Rectangle', ports: { items: [{ id: 'p' }] }});
+                // (the `attrs` of the port are empty without the key: they are not reported again)
+                assert.deepEqual(reports, [
+                    'attrs/__proto__: the `__proto__` key is not allowed',
+                    'ports/__proto__: the `__proto__` key is not allowed',
+                    'attrs: `attrs` are stripped'
+                ]);
+            });
+
+            QUnit.test('a cell of a type which is not known, the items defined as objects', function(assert) {
+                const getJSON = () => ({
+                    type: 'app.Unknown',
+                    markup: [{ tagName: 'rect', selector: 'body' }],
+                    attrs: { body: { fill: 'red' }},
+                    ports: { items: { a: { id: 'p', markup: [{ tagName: 'circle' }], attrs: { portBody: { fill: 'red' }}}}},
+                    labels: { 0: { markup: [{ tagName: 'text' }], attrs: { text: { text: 'x' }}, position: 0.5 }},
+                    defaultLabel: { markup: [{ tagName: 'text' }], attrs: { text: { fill: 'red' }}}
+                });
+                [{ cellNamespace: joint.shapes }, {}].forEach((opt) => {
+                    const reports = [];
+                    const json = joint.util.sanitizeCellJSON(getJSON(), Object.assign({
+                        strip: ['markup', 'attrs'],
+                        onRemove: (path) => reports.push(path.join('/'))
+                    }, opt));
+                    assert.deepEqual(json, {
+                        type: 'app.Unknown',
+                        ports: { items: { a: { id: 'p' }}},
+                        labels: { 0: { position: 0.5 }},
+                        defaultLabel: {}
+                    });
+                    assert.deepEqual(reports.sort(), [
+                        'attrs', 'defaultLabel/attrs', 'defaultLabel/markup', 'labels/0/attrs', 'labels/0/markup',
+                        'markup', 'ports/items/a/attrs', 'ports/items/a/markup'
+                    ]);
+                });
+            });
+
+            QUnit.test('`markup`: the attributes get the rules of the elements of the shape', function(assert) {
+                const svgDataURL = 'data:image/svg+xml,<svg/>';
+                const getJSON = () => ({
+                    type: 'standard.Rectangle',
+                    // (the `body` of the shape is a `<rect>`)
+                    markup: [{ tagName: 'image', selector: 'body' }],
+                    attrs: { body: { href: svgDataURL }}
+                });
+                assert.deepEqual(sanitizeCell(getJSON()).attrs, { body: { href: svgDataURL }});
+                const reports = [];
+                const json = joint.util.sanitizeCellJSON(getJSON(), {
+                    cellNamespace: joint.shapes,
+                    strip: ['markup'],
+                    onRemove: (path) => reports.push(path.join('/'))
+                });
+                assert.deepEqual(json, { type: 'standard.Rectangle', attrs: { body: {}}});
+                assert.deepEqual(reports, ['markup', 'attrs/body/href']);
+            });
+
+            QUnit.test('`markup`: the markers, gradients and patterns are a part of the `attrs`', function(assert) {
+                const getAttrs = () => ({
+                    line: {
+                        targetMarker: { markup: [{ tagName: 'script' }, { tagName: 'circle', attributes: { r: 5 }}] },
+                        stroke: { type: 'pattern', markup: [{ tagName: 'rect', attributes: { onclick: 'x', width: 5 }}], attrs: { width: 10 }}
+                    }
+                });
+                const sanitize = (strip, reports) => joint.util.sanitizeCellJSON({ type: 'standard.Link', attrs: getAttrs() }, {
+                    cellNamespace: joint.shapes,
+                    strip,
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+                const sanitizedReports = [];
+                const strippedReports = [];
+                const sanitized = sanitize([], sanitizedReports);
+                assert.deepEqual(sanitized.attrs.line, {
+                    targetMarker: { markup: [{ tagName: 'circle', attributes: { r: 5 }}] },
+                    stroke: { type: 'pattern', markup: [{ tagName: 'rect', attributes: { width: 5 }}], attrs: { width: 10 }}
+                });
+                assert.deepEqual(sanitize(['markup'], strippedReports), sanitized);
+                assert.deepEqual(strippedReports, sanitizedReports);
+                assert.deepEqual(sanitize(['attrs'], []), { type: 'standard.Link' });
+            });
+
+            QUnit.test('sanitizeCellAttributes()', function(assert) {
+                const svgDataURL = 'data:image/svg+xml,<svg/>';
+                const cell = new joint.shapes.standard.Rectangle({ id: 'e' });
+                graph.addCell(cell);
+                const getUpdate = () => ({
+                    position: { x: 5, y: 5 },
+                    markup: [{ tagName: 'image', selector: 'body' }],
+                    attrs: { body: { href: svgDataURL, fill: 'red' }},
+                    ports: { items: [{ id: 'p', markup: [{ tagName: 'rect' }], attrs: { portBody: { fill: 'red' }}}] }
+                });
+                const sanitize = (strip, reports) => joint.util.sanitizeCellAttributes(cell, getUpdate(), {
+                    strip,
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+
+                let reports = [];
+                assert.deepEqual(sanitize(['markup'], reports), {
+                    position: { x: 5, y: 5 },
+                    attrs: { body: { fill: 'red' }},
+                    ports: { items: [{ id: 'p', attrs: { portBody: { fill: 'red' }}}] }
+                });
+                assert.deepEqual(reports.sort(), [
+                    'attrs/body/href: unsafe attribute',
+                    'markup: markup is stripped',
+                    'ports/items/0/markup: markup is stripped'
+                ]);
+
+                reports = [];
+                assert.deepEqual(sanitize(['attrs'], reports), {
+                    position: { x: 5, y: 5 },
+                    markup: [{ tagName: 'image', selector: 'body' }],
+                    ports: { items: [{ id: 'p', markup: [{ tagName: 'rect' }] }] }
+                });
+                assert.deepEqual(reports.sort(), [
+                    'attrs: `attrs` are stripped',
+                    'ports/items/0/attrs: `attrs` are stripped'
+                ]);
+
+                reports = [];
+                const update = sanitize(['markup', 'attrs'], reports);
+                assert.deepEqual(update, { position: { x: 5, y: 5 }, ports: { items: [{ id: 'p' }] }});
+                assert.equal(reports.length, 4);
+                cell.set(update);
+                assert.ok(paper.findViewByModel(cell).findNode('body') instanceof SVGRectElement);
+
+                // (without a cell)
+                assert.deepEqual(joint.util.sanitizeCellAttributes(null, getUpdate(), { strip: ['markup', 'attrs'] }), update);
+            });
+
+            QUnit.test('sanitizeCellAttributes(): a markup which would make the existing attributes unsafe is removed', function(assert) {
+                const svgDataURL = 'data:image/svg+xml,<svg/>';
+                // set by the application (trusted)
+                const cell = new joint.shapes.standard.Rectangle({
+                    markup: [{ tagName: 'image', selector: 'icon' }],
+                    attrs: { icon: { href: svgDataURL }}
+                });
+                // `icon` would select a `<use>` element
+                const getUpdate = () => ({ markup: [{ tagName: 'use', selector: 'icon' }], attrs: { icon: { fill: 'red' }}});
+                const sanitize = (strip, reports) => joint.util.sanitizeCellAttributes(cell, getUpdate(), {
+                    strip,
+                    onRemove: (path, reason) => reports.push(`${path.join('/')}: ${reason}`)
+                });
+
+                // (the `attrs` of the update replace the existing ones)
+                let reports = [];
+                assert.deepEqual(sanitize([], reports), getUpdate());
+                assert.deepEqual(reports, []);
+
+                // (the existing `attrs` stay: the stripped ones do not replace them)
+                reports = [];
+                assert.deepEqual(sanitize(['attrs'], reports), {});
+                assert.deepEqual(reports, [
+                    'attrs: `attrs` are stripped',
+                    'markup: the markup would make the existing attributes unsafe'
+                ]);
+
+                reports = [];
+                assert.deepEqual(sanitize(['markup'], reports), { attrs: { icon: { fill: 'red' }}});
+                assert.deepEqual(reports, ['markup: markup is stripped']);
+            });
+
+            QUnit.test('a value which is not known throws', function(assert) {
+                const cell = new joint.shapes.standard.Rectangle();
+                const call = {
+                    sanitizeGraphJSON: (strip) => joint.util.sanitizeGraphJSON({ cells: [] }, { strip }),
+                    sanitizeCellJSON: (strip) => joint.util.sanitizeCellJSON({ type: 'standard.Rectangle' }, { strip }),
+                    sanitizeCellAttributes: (strip) => joint.util.sanitizeCellAttributes(cell, {}, { strip }),
+                    // (the options are checked before the input)
+                    invalidGraph: (strip) => joint.util.sanitizeGraphJSON(null, { strip }),
+                    invalidCell: (strip) => joint.util.sanitizeCellJSON(null, { strip }),
+                    invalidAttributes: (strip) => joint.util.sanitizeCellAttributes(cell, null, { strip })
+                };
+                Object.keys(call).forEach((name) => {
+                    [
+                        ['ports'], ['markup', 'cell.markup'], ['Markup'], ['markup', undefined], [['markup']], [null], new Array(1),
+                        'markup', { 0: 'markup', length: 1 }, true, new Set(['markup'])
+                    ].forEach((strip) => {
+                        assert.throws(() => call[name](strip), /sanitize: (unknown `strip` value|`strip` must be an array)/, name);
+                    });
+                    [['markup'], ['attrs'], ['attrs', 'markup', 'attrs'], [], null, undefined].forEach((strip) => {
+                        call[name](strip);
+                    });
+                });
+                assert.throws(() => call.sanitizeCellJSON(['ports']), /sanitize: unknown `strip` value: ports/);
+                assert.throws(() => call.sanitizeCellJSON('markup'), /sanitize: `strip` must be an array/);
+            });
+        });
     });
 });

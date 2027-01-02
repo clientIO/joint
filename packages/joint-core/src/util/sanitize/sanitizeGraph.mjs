@@ -22,6 +22,10 @@
 //   or the default label `attrs`, and the content of definitions) gets the rules
 //   of all elements (see `Targets`). They differ only in a few attributes (e.g.
 //   `data:image/svg+xml` URLs are kept only on image elements).
+// - `strip` lists what the JSON is not allowed to carry (`'markup'`, `'attrs'`).
+//   It is removed without being sanitized (nothing of it is parsed), in every
+//   place it is rendered from (see `stripProperty()`). The cells are then
+//   rendered with the markup and the attributes of their shapes.
 // - Only the JSON is sanitized. The views render it as it is.
 // - The work is linear in the size of the JSON (it must not be possible to
 //   block the sanitizing with a small input).
@@ -57,6 +61,9 @@ const MARKER_ATTRIBUTES = new Set(['source-marker', 'target-marker', 'vertex-mar
 const MARKER_PROPERTIES = new Set(['type', 'id', 'markup', 'attrs', 'markerUnits']);
 
 const GRADIENT_TYPES = new Set(['linearGradient', 'radialGradient']);
+
+// The values of `opt.strip`.
+const STRIP_VALUES = new Set(['markup', 'attrs']);
 
 const hasOwn = function(obj, key) {
     return Object.prototype.hasOwnProperty.call(obj, key);
@@ -129,11 +136,32 @@ const toPathArray = function(path) {
     return (path || []).concat(...chunks.reverse());
 };
 
+// The values of `opt.strip` (a set).
+// - A value which is not known throws (it must not be ignored: a value of a
+//   later version would strip nothing).
+const getStripValues = function(strip) {
+    if (strip == null) return new Set();
+    if (!Array.isArray(strip)) throw new Error('sanitize: `strip` must be an array');
+
+    // (an index loop: a hole of a sparse array is not a known value either)
+    for (let index = 0; index < strip.length; index++) {
+        const value = strip[index];
+        if (!STRIP_VALUES.has(value)) throw new Error(`sanitize: unknown \`strip\` value: ${String(value)}`);
+    }
+    return new Set(strip);
+};
+
 const createContext = function(opt) {
     const { onRemove } = opt;
     const tracking = (typeof onRemove === 'function');
+    const strip = getStripValues(opt.strip);
 
     return {
+        // whether the removed parts are reported
+        tracking,
+        // what the JSON is not allowed to carry (see `stripProperty()`)
+        stripMarkup: strip.has('markup'),
+        stripAttrs: strip.has('attrs'),
         // `ctx.path(parent, ...keys)`: the path of a child part (nothing without `onRemove`).
         path: tracking ? (parent, ...keys) => ({ parent, keys }) : () => EMPTY_PATH,
         // `strict: true` is the default
@@ -202,6 +230,27 @@ const removeInvalidProperty = function(obj, key, isValid, path, ctx, reason) {
     delete obj[key];
     ctx.remove(ctx.path(path, key), reason);
     return false;
+};
+
+// An empty string, array or plain object.
+const isEmptyValue = function(value) {
+    if (typeof value === 'string' || Array.isArray(value)) return value.length === 0;
+    return isPlainObject(value) && Object.keys(value).length === 0;
+};
+
+// Removes `obj[key]`, which the JSON is not allowed to carry (see `opt.strip`).
+// - The value is not sanitized (nothing of it is parsed).
+// - It is reported once, at the path of the property.
+// - An empty value carries nothing: it is removed without a report (e.g. `attrs: {}`).
+// - `null` is kept as any other property without a value.
+// - The value was already copied (see `cloneJSON()`): its `__proto__` keys were
+//   reported on their own, and a value nested too deeply has thrown.
+const stripProperty = function(obj, key, path, ctx, reason) {
+    if (!hasOwn(obj, key) || obj[key] == null) return;
+
+    const value = obj[key];
+    delete obj[key];
+    if (ctx.tracking && !isEmptyValue(value)) ctx.remove(ctx.path(path, key), reason);
 };
 
 // Targets
@@ -450,6 +499,11 @@ const sanitizeNodeAttribute = function(nodeAttrs, name, target, defaultValue, pa
 //   if it is not known, e.g. for a template merged into other `attrs`).
 // - `defaultAttrs` are the default `attrs` the object is merged with (if any).
 const sanitizeAttrs = function(obj, key, targets, path, ctx, defaultAttrs = null) {
+    if (ctx.stripAttrs) {
+        stripProperty(obj, key, path, ctx, '`attrs` are stripped');
+        return;
+    }
+
     if (!removeInvalidProperty(obj, key, isPlainObject, path, ctx, 'invalid attributes')) return;
 
     const attrs = obj[key];
@@ -541,7 +595,13 @@ const getSanitizedStringMarkup = function(markup, path, ctx) {
 // - Any other value is removed (e.g. an array-like object, which would be
 //   rendered as JSON markup).
 // - `isDefinition`: the markup of a definition (see `sanitizeMarkupNodes()`).
+//   It is a part of the `attrs` (it is not stripped as markup).
 const sanitizeMarkupProperty = function(obj, key, path, ctx, isDefinition = false) {
+    if (ctx.stripMarkup && !isDefinition) {
+        stripProperty(obj, key, path, ctx, 'markup is stripped');
+        return;
+    }
+
     if (!hasOwn(obj, key) || obj[key] == null) return;
 
     const markup = obj[key];
@@ -957,6 +1017,8 @@ const sanitizeCell = function(json, opt, path, ctx) {
 // - `opt.onRemove(path, reason)` is called for every removed part.
 // - `opt.strict: false` sanitizes string markup and the `html` attribute
 //   instead of removing them (it requires a DOM).
+// - `opt.strip` removes all the markup (`'markup'`) and/or all the `attrs`
+//   (`'attrs'`) instead of sanitizing them. It throws for any other value.
 // - Returns `null` if the JSON is not an object (e.g. an array of cells,
 //   which `graph.addCell()` would add without sanitizing).
 export const sanitizeCellJSON = function(json, opt = {}) {

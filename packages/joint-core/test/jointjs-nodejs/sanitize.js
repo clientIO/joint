@@ -181,4 +181,34 @@ describe('util.sanitizeGraphJSON()', () => {
             expect(removed, name).to.be.empty;
         });
     });
+
+    it('should strip the markup and the attributes without a DOM', () => {
+        expect(typeof document).to.equal('undefined');
+        const removed = [];
+        const json = joint.util.sanitizeGraphJSON({
+            cells: [{
+                id: 'c1', type: 'standard.Rectangle',
+                position: { x: 10, y: 20 },
+                markup: '<script/>',
+                attrs: { body: { onclick: 'x', fill: 'red' }},
+                ports: { items: [{ id: 'p', markup: [{ tagName: 'circle' }], attrs: { portBody: { fill: 'red' }}}] }
+            }, {
+                id: 'c2', type: 'standard.Link',
+                labels: [{ markup: [{ tagName: 'text' }], attrs: { text: { text: 'x' }}, position: 0.5 }]
+            }]
+        }, { cellNamespace: joint.shapes, strip: ['markup', 'attrs'], onRemove: (path, reason) => removed.push(`${path.join('/')}: ${reason}`) });
+        expect(json.cells).to.deep.equal([
+            { id: 'c1', type: 'standard.Rectangle', position: { x: 10, y: 20 }, ports: { items: [{ id: 'p' }] }},
+            { id: 'c2', type: 'standard.Link', labels: [{ position: 0.5 }] }
+        ]);
+        expect(removed.sort()).to.deep.equal([
+            'cells/0/attrs: `attrs` are stripped',
+            'cells/0/markup: markup is stripped',
+            'cells/0/ports/items/0/attrs: `attrs` are stripped',
+            'cells/0/ports/items/0/markup: markup is stripped',
+            'cells/1/labels/0/attrs: `attrs` are stripped',
+            'cells/1/labels/0/markup: markup is stripped'
+        ]);
+        expect(() => joint.util.sanitizeGraphJSON({ cells: [] }, { strip: ['ports'] })).to.throw('sanitize: unknown `strip` value: ports');
+    });
 });

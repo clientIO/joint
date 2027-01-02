@@ -108,6 +108,27 @@ export interface SanitizeJSONOptions {
      * @default true
      */
     strict?: boolean;
+    /**
+     * What the JSON is not allowed to carry. It is removed without being sanitized, for
+     * applications whose shapes define their markup and/or attributes themselves (the cells are
+     * then rendered with the markup and the attributes of their shapes).
+     * - `'markup'` removes all the markup: the `markup` of the cells, `portMarkup`, `portLabelMarkup`,
+     *   `labelMarkup`, the `markup` of the ports, the port groups and their labels, and the `markup`
+     *   of the link labels and of the default label.
+     * - `'attrs'` removes all the presentation attributes: the `attrs` of the cells, of the ports
+     *   and the port groups (including the `attrs` of the port label position), and of the link
+     *   labels and the default label. The markers, gradients, patterns and filters are a part
+     *   of the `attrs` (they are not removed by `'markup'`).
+     *
+     * The values are not property names: nothing else can be listed (it throws for any other value),
+     * and the application's own properties are never removed. A removed part is reported through
+     * `onRemove` once, at the path of its property (an empty value, e.g. `attrs: {}`, is not reported).
+     * The JSON is copied before it is stripped: a `__proto__` key is reported on its own and JSON
+     * which is nested too deeply throws, also inside a removed part.
+     * It is independent of `strict`.
+     * @default []
+     */
+    strip?: Array<'markup' | 'attrs'>;
 }
 
 /**
@@ -185,6 +206,7 @@ export interface SanitizeJSONOptions {
  * - Returns `null` if the JSON is not an object.
  * - Throws on JSON which is nested too deeply to copy (such JSON overflows the stack when it is
  *   rendered too). Wrap the call in `try`/`catch` if the input can not be trusted to be shallow.
+ * - Throws on a `strip` option which is not an array of the known values.
  */
 export function sanitizeGraphJSON<T = unknown>(json: T, opt?: SanitizeJSONOptions): T | null;
 
@@ -219,7 +241,7 @@ export function sanitizeCellJSON<T = unknown>(json: T, opt?: SanitizeJSONOptions
  * ```
  * See `sanitizeGraphJSON()`.
  */
-export function sanitizeCellAttributes<T = unknown>(cell: dia.Cell | null, attributes: T, opt?: Pick<SanitizeJSONOptions, 'onRemove' | 'strict'>): T;
+export function sanitizeCellAttributes<T = unknown>(cell: dia.Cell | null, attributes: T, opt?: Pick<SanitizeJSONOptions, 'onRemove' | 'strict' | 'strip'>): T;
 
 export function downloadBlob(blob: Blob, fileName: string): void;
 
