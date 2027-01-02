@@ -2012,6 +2012,9 @@ export namespace Paper {
         'paper:pan': (evt: Event, deltaX: number, deltaY: number) => void;
         'paper:pinch': (evt: Event, x: number, y: number, scale: number) => void;
         // magnet
+        'element:magnet:pointerdown': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;
+        'element:magnet:pointermove': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;
+        'element:magnet:pointerup': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;
         'element:magnet:pointerclick': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;
         'element:magnet:pointerdblclick': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;
         'element:magnet:contextmenu': (elementView: ElementView, evt: Event, magnetNode: SVGElement, x: number, y: number) => void;

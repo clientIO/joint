@@ -8,8 +8,14 @@ import { Curve } from './curve.mjs';
 import { types } from './types.mjs';
 import { extend } from './extend.mjs';
 import { intersection } from './line.intersection.mjs';
+import { containsPoint } from './polyline.containsPoint.mjs';
 import { toPlainMatrix, transformPoint } from './matrix.helpers.mjs';
 import { KAPPA } from './geometry.helpers.mjs';
+
+const {
+    min,
+    max
+} = Math;
 
 function appendPolyline(path, polyline, isClosed) {
     const { points } = polyline;
@@ -193,7 +199,7 @@ Path.createSegment = function(type) {
         args.push(arguments[i]);
     }
 
-    return applyToNew(segmentConstructor, args);
+    return new segmentConstructor(...args);
 };
 
 Path.prototype = {
@@ -244,24 +250,48 @@ Path.prototype = {
     // If path has only invisible segments, returns bbox of the end point of last segment.
     bbox: function() {
 
-        var segments = this.segments;
-        var numSegments = segments.length;
+        const segments = this.segments;
+        const numSegments = segments.length;
         if (numSegments === 0) return null; // if segments is an empty array
 
-        var bbox;
-        for (var i = 0; i < numSegments; i++) {
+        let firstBBox = null;
+        let isUnion = false;
+        let x, y, width, height;
+        for (let i = 0; i < numSegments; i++) {
 
-            var segment = segments[i];
-            if (segment.isVisible) {
-                var segmentBBox = segment.bbox();
-                bbox = bbox ? bbox.union(segmentBBox) : segmentBBox;
+            const segment = segments[i];
+            if (!segment.isVisible) continue;
+
+            const segmentBBox = segment.bbox();
+            if (!firstBBox) {
+                // A path with one visible segment returns the bbox of the segment.
+                firstBBox = segmentBBox;
+                continue;
             }
+
+            if (!isUnion) {
+                // The second visible segment: the union starts from the first bbox.
+                x = firstBBox.x;
+                y = firstBBox.y;
+                width = firstBBox.width;
+                height = firstBBox.height;
+                isUnion = true;
+            }
+
+            // The union of the two rectangles, the way `Rect.prototype.union()` computes it.
+            const cornerX = max(x + width, segmentBBox.x + segmentBBox.width);
+            const cornerY = max(y + height, segmentBBox.y + segmentBBox.height);
+            x = min(x, segmentBBox.x);
+            y = min(y, segmentBBox.y);
+            width = cornerX - x;
+            height = cornerY - y;
         }
 
-        if (bbox) return bbox;
+        if (isUnion) return new Rect(x, y, width, height);
+        if (firstBBox) return firstBBox;
 
         // if the path has only invisible elements, return end point of last segment
-        var lastSegment = segments[numSegments - 1];
+        const lastSegment = segments[numSegments - 1];
         return new Rect(lastSegment.end.x, lastSegment.end.y, 0, 0);
     },
 
@@ -404,19 +434,16 @@ Path.prototype = {
     // Precision may be adjusted by passing an `opt` object.
     containsPoint: function(p, opt) {
 
-        // the points of the subpaths are only read here, so they are not cloned into polylines of their own
         const subpaths = this.toPoints(opt);
         if (!subpaths) return false; // shortcut (this path has no polylines)
 
-        // how many component polylines does `p` lie within?
+        const x = p.x;
+        const y = p.y;
+
+        // how many subpaths does `p` lie within?
         let numIntersections = 0;
-        const polyline = new Polyline();
         for (let i = 0, n = subpaths.length; i < n; i++) {
-            polyline.points = subpaths[i];
-            if (polyline.containsPoint(p)) {
-                // `p` lies within this polyline
-                numIntersections++;
-            }
+            if (containsPoint(subpaths[i], x, y)) numIntersections++;
         }
 
         // returns `true` for odd numbers of intersections (even-odd algorithm)
@@ -887,7 +914,7 @@ Path.prototype = {
         }
 
         // if length requested is higher than the length of the path, return last visible segment endpoint
-        if (lastVisibleSegment) return (fromStart ? lastVisibleSegment.end : lastVisibleSegment.start);
+        if (lastVisibleSegment) return (fromStart ? lastVisibleSegment.end : lastVisibleSegment.start).clone();
 
         // if no visible segment, return last segment end point (no matter if fromStart or no)
         var lastSegment = segments[numSegments - 1];
@@ -1387,35 +1414,6 @@ Object.defineProperty(Path.prototype, 'end', {
 });
 
 
-// Local helper function.
-// Use an array of arguments to call a constructor (function called with `new`).
-// Adapted from https://stackoverflow.com/a/8843181/2263595
-// It is not necessary to use this function if the arguments can be passed separately (i.e. if the number of arguments is limited).
-// - If that is the case, use `new constructor(arg1, arg2)`, for example.
-// It is not necessary to use this function if the function that needs an array of arguments is not supposed to be used as a constructor.
-// - If that is the case, use `f.apply(thisArg, [arg1, arg2...])`, for example.
-function applyToNew(constructor, argsArray) {
-    // The `new` keyword can only be applied to functions that take a limited number of arguments.
-    // - We can fake that with .bind().
-    // - It calls a function (`constructor`, here) with the arguments that were provided to it - effectively transforming an unlimited number of arguments into limited.
-    // - So `new (constructor.bind(thisArg, arg1, arg2...))`
-    // - `thisArg` can be anything (e.g. null) because `new` keyword resets context to the constructor object.
-    // We need to pass in a variable number of arguments to the bind() call.
-    // - We can use .apply().
-    // - So `new (constructor.bind.apply(constructor, [thisArg, arg1, arg2...]))`
-    // - `thisArg` can still be anything because `new` overwrites it.
-    // Finally, to make sure that constructor.bind overwriting is not a problem, we switch to `Function.prototype.bind`.
-    // - So, the final version is `new (Function.prototype.bind.apply(constructor, [thisArg, arg1, arg2...]))`
-
-    // The function expects `argsArray[0]` to be `thisArg`.
-    // - This means that whatever is sent as the first element will be ignored.
-    // - The constructor will only see arguments starting from argsArray[1].
-    // - So, a new dummy element is inserted at the start of the array.
-    argsArray.unshift(null);
-
-    return new (Function.prototype.bind.apply(constructor, argsArray));
-}
-
 // Path segment interface:
 var segmentPrototype = {
 
@@ -1658,7 +1656,7 @@ var Lineto = function() {
     }
 
     if (!(this instanceof Lineto)) { // switching context of `this` to Lineto when called without `new`
-        return applyToNew(Lineto, args);
+        return new Lineto(...args);
     }
 
     if (n === 0) {
@@ -1690,7 +1688,7 @@ var Lineto = function() {
             for (i = 0; i < n; i += 2) { // coords come in groups of two
 
                 segmentCoords = args.slice(i, i + 2); // will send one coord if args.length not divisible by 2
-                outputArray.push(applyToNew(Lineto, segmentCoords));
+                outputArray.push(new Lineto(...segmentCoords));
             }
             return outputArray;
         }
@@ -1808,7 +1806,7 @@ var Curveto = function() {
     }
 
     if (!(this instanceof Curveto)) { // switching context of `this` to Curveto when called without `new`
-        return applyToNew(Curveto, args);
+        return new Curveto(...args);
     }
 
     if (n === 0) {
@@ -1844,7 +1842,7 @@ var Curveto = function() {
             for (i = 0; i < n; i += 6) { // coords come in groups of six
 
                 segmentCoords = args.slice(i, i + 6); // will send fewer than six coords if args.length not divisible by 6
-                outputArray.push(applyToNew(Curveto, segmentCoords));
+                outputArray.push(new Curveto(...segmentCoords));
             }
             return outputArray;
         }
@@ -1865,7 +1863,7 @@ var Curveto = function() {
             for (i = 0; i < n; i += 3) { // points come in groups of three
 
                 segmentPoints = args.slice(i, i + 3); // will send fewer than three points if args.length is not divisible by 3
-                outputArray.push(applyToNew(Curveto, segmentPoints));
+                outputArray.push(new Curveto(...segmentPoints));
             }
             return outputArray;
         }
@@ -1988,7 +1986,7 @@ var Moveto = function() {
     }
 
     if (!(this instanceof Moveto)) { // switching context of `this` to Moveto when called without `new`
-        return applyToNew(Moveto, args);
+        return new Moveto(...args);
     }
 
     if (n === 0) {
@@ -2029,8 +2027,8 @@ var Moveto = function() {
             for (i = 0; i < n; i += 2) { // coords come in groups of two
 
                 segmentCoords = args.slice(i, i + 2); // will send one coord if args.length not divisible by 2
-                if (i === 0) outputArray.push(applyToNew(Moveto, segmentCoords));
-                else outputArray.push(applyToNew(Lineto, segmentCoords));
+                if (i === 0) outputArray.push(new Moveto(...segmentCoords));
+                else outputArray.push(new Lineto(...segmentCoords));
             }
             return outputArray;
         }
@@ -2234,7 +2232,7 @@ var Closepath = function() {
     }
 
     if (!(this instanceof Closepath)) { // switching context of `this` to Closepath when called without `new`
-        return applyToNew(Closepath, args);
+        return new Closepath(...args);
     }
 
     if (n > 0) {

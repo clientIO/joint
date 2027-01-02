@@ -23,8 +23,17 @@ export namespace Vertices {
         protected onDoubleClick(evt: dia.Event): void;
     }
 
+    interface ValidateParams {
+        readonly event: dia.Event;
+        readonly view: dia.LinkView;
+        readonly tool: Vertices;
+    }
+
+    type ValidateCallback = (this: Vertices, params: ValidateParams) => boolean;
+
     interface VertexAddingOptions {
         interactiveLinkNode: string;
+        validate: ValidateCallback;
     }
 
     interface Options extends dia.ToolView.Options<dia.LinkView> {
