@@ -86,6 +86,16 @@ describe('warnIgnoredGraphOption', () => {
     expect(warnSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('names the graph option when it differs from the prop', () => {
+    warnIgnoredGraphOption('elementGeometry', 'getElementGeometry');
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[GraphProvider] `elementGeometry` is ignored because a `graph` was passed in: ')
+    );
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Fix: set the `getElementGeometry` option of that graph')
+    );
+  });
+
   it('does not warn in production', () => {
     const { NODE_ENV } = process.env;
     process.env.NODE_ENV = 'production';

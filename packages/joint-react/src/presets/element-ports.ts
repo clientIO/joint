@@ -63,7 +63,7 @@ export interface ElementPort {
   labelOffsetY?: number;
 }
 
-const defaultPortStyle = {
+export const defaultPortStyle = {
   width: 8,
   height: 8,
   color: '' as string,

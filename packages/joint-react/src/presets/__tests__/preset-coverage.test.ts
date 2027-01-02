@@ -43,7 +43,13 @@ function makeView(magnetIsRoot: boolean, port?: string) {
         if (port) rect.setAttribute('port', port);
         return rect as unknown as SVGGraphicsElement;
       })();
-  return { view: { el: element } as any, magnet };
+  // An element view whose model has the port the magnet stands for (if any).
+  const view = Object.assign(Object.create(dia.ElementView.prototype), {
+    el: element,
+    model: { hasPort: (portId: string) => portId === port },
+    findNodePortId: () => port ?? null,
+  });
+  return { view: view as any, magnet };
 }
 function makeLine() {
   return { start: { x: 0, y: 0 }, end: { x: 10, y: 0, clone: () => ({ x: 10, y: 0 }) } } as any;

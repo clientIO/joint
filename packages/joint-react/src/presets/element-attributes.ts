@@ -80,8 +80,13 @@ export function elementAttributes(element: ElementAttributes): dia.Element.Attri
     }
     attributes.ports = elementPorts(portMap, element.portStyle);
     attributes.portMap = portMap;
+    // Written even when missing: `set()` keeps the attributes it is not given,
+    // and the ports above are no longer drawn with the previous style.
+    attributes.portStyle = element.portStyle;
   } else if (ports) {
     attributes.ports = ports;
+    // The ports are no longer generated from a `portMap` set earlier.
+    attributes.portMap = undefined;
   }
 
   return attributes;
