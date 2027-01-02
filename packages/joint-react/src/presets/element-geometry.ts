@@ -98,6 +98,9 @@ function createPortGeometry(port: ElementPort): g.Shape | null {
       return new g.Rect(-width / 2, -height / 2, width, height);
     }
     default: {
+      // Possible improvement: the outline is created for every port of every element,
+      // even when many of them use the same path. Should flattening the path show up
+      // in a benchmark, share the outlines of equal paths across elements.
       return createPathGeometry(shape);
     }
   }
