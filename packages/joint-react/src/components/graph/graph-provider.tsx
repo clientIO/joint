@@ -2,7 +2,7 @@ import type { dia } from '@joint/core';
 import React, { memo, useLayoutEffect, useRef } from 'react';
 import { useLatestRef } from '../../hooks/use-latest-ref';
 import { simpleScheduler } from '../../utils/scheduler';
-import { warnElementGeometryIgnored, warnIgnoredGraphOption } from '../../utils/dev-warnings';
+import { warnIgnoredGraphOption } from '../../utils/dev-warnings';
 import { useImperativeApi } from '../../hooks/use-imperative-api';
 import { GraphStoreContext } from '../../context';
 import { GraphStore } from '../../store';
@@ -247,12 +247,12 @@ function GraphBase(props: Readonly<GraphProviderBaseInternalProps>): React.React
       onLoad() {
         const shouldSeed = !graph || !hasSeededExternalGraphRef.current;
         hasSeededExternalGraphRef.current = !!graph;
-        if (graph && elementGeometry) warnElementGeometryIgnored();
         // With a `store`, the store's graph is used and the `graph` prop is not the reason.
         if (graph && !store) {
           if (cellNamespace !== undefined) warnIgnoredGraphOption('cellNamespace');
           if (layerNamespace !== undefined) warnIgnoredGraphOption('layerNamespace');
           if (cellModel !== undefined) warnIgnoredGraphOption('cellModel');
+          if (elementGeometry !== undefined) warnIgnoredGraphOption('elementGeometry', 'getElementGeometry');
         }
         const graphStore =
           store ??

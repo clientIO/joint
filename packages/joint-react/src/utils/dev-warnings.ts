@@ -149,31 +149,19 @@ export function warnResizeOnAutoSizedElement(cellId: dia.Cell.ID): void {
 }
 
 /**
- * Warns once when `<GraphProvider />` gets both a `graph` and the
- * `elementGeometry` prop. The geometry is an option of the graph constructor,
- * so it cannot be applied to a graph that already exists. Dev-only.
- */
-export function warnElementGeometryIgnored(): void {
-  warnOnce('element-geometry-ignored', () => (
-    '[GraphProvider] `elementGeometry` is ignored because a `graph` was passed in.\n\n' +
-    'Fix: set the `getElementGeometry` option of that graph instead — ' +
-    'new dia.Graph({}, { getElementGeometry }).'
-  ));
-}
-
-/**
  * Warns once per prop when `<GraphProvider />` is given a `graph` together with
  * a prop that only configures the graph it creates itself (an option of the
  * `dia.Graph` constructor). Such a prop is not applied to the graph passed in.
  * @param name - The name of the ignored prop.
+ * @param optionName - The name of the `dia.Graph` option, when it differs from the prop.
  */
-export function warnIgnoredGraphOption(name: string): void {
+export function warnIgnoredGraphOption(name: string, optionName: string = name): void {
   warnOnce(
     `ignored-graph-option:${name}`,
     () =>
       `[GraphProvider] \`${name}\` is ignored because a \`graph\` was passed in: ` +
       'GraphProvider only configures a graph it creates.\n\n' +
-      `Fix: set the \`${name}\` option of that graph, or omit \`graph\` to let GraphProvider create it.`
+      `Fix: set the \`${optionName}\` option of that graph, or omit \`graph\` to let GraphProvider create it.`
   );
 }
 
