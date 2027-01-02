@@ -107,7 +107,7 @@ function findModelPortId(endView: dia.CellView, endMagnet: SVGElement): dia.Elem
  * @param endMagnet - The connected magnet.
  * @returns `true` for the root magnet and for the magnets of the model ports.
  */
-function usesModelGeometry(endView: dia.CellView, endMagnet: SVGElement): boolean {
+function isUsingModelGeometry(endView: dia.CellView, endMagnet: SVGElement): boolean {
   return endMagnet === endView.el || findModelPortId(endView, endMagnet) !== null;
 }
 
@@ -178,7 +178,7 @@ export const anchorPoint: connectionPoints.ConnectionPoint = (
   endType,
   linkView,
 ) => {
-  if (usesModelGeometry(endView, endMagnet)) {
+  if (isUsingModelGeometry(endView, endMagnet)) {
     return endPathSegmentLine.end.clone();
   }
   // For custom magnets, use rectangle with DOM geometry to find the point on the magnet itself.
