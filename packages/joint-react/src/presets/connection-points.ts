@@ -61,6 +61,8 @@ function isInsidePortGeometry(
   geometry: g.Shape,
   point: g.Point
 ): boolean {
+  // `g.Point` is the only `g.Shape` without `containsPoint()`. The check can be
+  // dropped once the point is removed from the `g.Shape` type (a breaking change).
   if (!('containsPoint' in geometry)) return false;
   const { x, y, angle } = element.getPortRelativePosition(portId);
   const relativePoint = element.getRelativePointFromAbsolute(point).offset(-x, -y).rotate(PORT_CENTER, angle);
